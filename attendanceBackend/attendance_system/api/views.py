@@ -1376,13 +1376,6 @@ class SubmitSignatureView(APIView):
         return Response({"status": "SUCCESS", "message": "Digital signature captured successfully."})
 
 
-import io
-import base64
-from reportlab.lib.pagesizes import letter
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image as RLImage
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.lib import colors
-
 class ExportSessionPDFView(APIView):
     """
     Generates official letter-sized tamper-evident ReportLab PDF attendance ledger
@@ -1391,6 +1384,19 @@ class ExportSessionPDFView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request, pk):
+        try:
+            import io
+            import base64
+            from reportlab.lib.pagesizes import letter
+            from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image as RLImage
+            from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+            from reportlab.lib import colors
+        except ImportError:
+            return Response(
+                {"error": "PDF generation library (reportlab) is not available on this server environment."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE
+            )
+
         session = get_object_or_404(LectureSession, id=pk)
         if request.user.role == 'LECTURER' and session.lecturer != request.user:
             return Response({"error": "Not your session"}, status=status.HTTP_403_FORBIDDEN)

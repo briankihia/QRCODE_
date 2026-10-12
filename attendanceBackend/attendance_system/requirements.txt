@@ -26,3 +26,4 @@ cryptography
 bcrypt==4.3.0
 webauthn==2.7.1
 redis==6.2.0
+reportlab==4.4.3

@@ -1,0 +1,69 @@
+const API_BASE_URL = 'http://localhost:8000/api';
+
+export interface AdminUser {
+  id: number;
+  username: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  role: 'ADMIN' | 'STUDENT' | 'LECTURER';
+  is_staff: boolean;
+  is_superuser: boolean;
+  tenant_type?: 'CAMPUS' | 'ENTERPRISE';
+  tenant_name?: string;
+}
+
+export function getStoredToken(): string | null {
+  return localStorage.getItem('admin_token');
+}
+
+export function getStoredUser(): AdminUser | null {
+  const userStr = localStorage.getItem('admin_user');
+  if (!userStr) return null;
+  try {
+    return JSON.parse(userStr);
+  } catch {
+    return null;
+  }
+}
+
+export function clearAdminAuth(): void {
+  localStorage.removeItem('admin_token');
+  localStorage.removeItem('admin_refresh');
+  localStorage.removeItem('admin_user');
+  localStorage.removeItem('admin_tenant');
+}
+
+export async function adminFetch(endpoint: string, options: RequestInit = {}) {
+  const token = getStoredToken();
+  const tenant = localStorage.getItem('admin_tenant');
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(options.headers as Record<string, string> || {}),
+  };
+
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  if (tenant) {
+    headers['X-Tenant'] = tenant;
+  }
+
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    ...options,
+    headers,
+  });
+
+  if (response.status === 401) {
+    clearAdminAuth();
+    window.location.reload();
+    throw new Error('Session expired. Please log in again.');
+  }
+
+  if (response.status === 429) {
+    throw new Error('Rate limit exceeded (DRF AdminRateThrottle: 120/min). Please slow down.');
+  }
+
+  return response;
+}

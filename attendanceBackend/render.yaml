@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: attendance-backend
+    runtime: docker
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DEBUG
+        value: 'false'
+      - key: DATABASE_URL
+        sync: false
+      - key: FERNET_KEY
+        sync: false

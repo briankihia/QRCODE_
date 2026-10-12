@@ -1,0 +1,17 @@
+.git
+.gitignore
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.db.sqlite3
+db.sqlite3
+.env
+venv
+env
+node_modules
+staticfiles
+static
+.gemini
+attendance_system/static
+attendance_system/staticfiles

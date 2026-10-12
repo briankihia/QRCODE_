@@ -1,4 +1,40 @@
-export const API_BASE_URL = (import.meta as any).env?.VITE_API_BASE_URL || 'http://localhost:8000/api';
+export function normalizeApiUrl(raw?: string | null): string {
+  if (!raw) return '';
+  let url = raw.trim().replace(/\/+$/, '');
+  if (!url) return '';
+  if (!url.startsWith('http://') && !url.startsWith('https://')) {
+    url = `https://${url}`;
+  }
+  if (!url.endsWith('/api')) {
+    url = `${url}/api`;
+  }
+  return url;
+}
+
+export function getApiBaseUrl(): string {
+  if (typeof window !== 'undefined') {
+    const stored = localStorage.getItem('admin_api_base_url');
+    if (stored) return normalizeApiUrl(stored);
+  }
+  const envUrl = (import.meta as any).env?.VITE_API_BASE_URL || (import.meta as any).env?.VITE_BACKEND_URL;
+  if (envUrl) {
+    return normalizeApiUrl(envUrl);
+  }
+  return 'http://localhost:8000/api';
+}
+
+export function setApiBaseUrl(url: string): void {
+  if (typeof window !== 'undefined') {
+    const normalized = normalizeApiUrl(url);
+    if (normalized) {
+      localStorage.setItem('admin_api_base_url', normalized);
+    } else {
+      localStorage.removeItem('admin_api_base_url');
+    }
+  }
+}
+
+export const API_BASE_URL = getApiBaseUrl();
 
 export interface AdminUser {
   id: number;
@@ -50,7 +86,8 @@ export async function adminFetch(endpoint: string, options: RequestInit = {}) {
     headers['X-Tenant'] = tenant;
   }
 
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+  const baseUrl = getApiBaseUrl();
+  const response = await fetch(`${baseUrl}${endpoint}`, {
     ...options,
     headers,
   });

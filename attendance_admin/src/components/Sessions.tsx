@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Calendar, RefreshCw, Clock, Users, MapPin, CheckCircle, AlertTriangle, FileDown } from 'lucide-react';
-import { adminFetch, API_BASE_URL } from '../lib/api';
+import { adminFetch, getApiBaseUrl } from '../lib/api';
 
 interface SessionsProps {
   isEnterprise: boolean;
@@ -30,7 +30,7 @@ export default function Sessions({ isEnterprise }: SessionsProps) {
   }, []);
 
   const handleExportPDF = (sessionId: number) => {
-    window.open(`${API_BASE_URL}/sessions/${sessionId}/export-pdf/`, '_blank');
+    window.open(`${getApiBaseUrl()}/sessions/${sessionId}/export-pdf/`, '_blank');
   };
 
   return (

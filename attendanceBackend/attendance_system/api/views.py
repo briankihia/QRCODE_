@@ -142,11 +142,14 @@ class SessionStatsView(APIView):
         records = AttendanceRecord.objects.filter(session=session).select_related('student')
         
         # Enrolled cohort resolution for course/unit
-        unit = Unit.objects.filter(code=session.course_code).first()
-        if unit:
-            enrolled_students = unit.users.filter(role='STUDENT')
-        else:
-            enrolled_students = User.objects.filter(role='STUDENT', course__units__code=session.course_code).distinct()
+        enrolled_students = User.objects.filter(role='STUDENT').filter(
+            Q(assigned_units__code=session.course_code) |
+            Q(course__units__code=session.course_code)
+        ).distinct()
+
+        # Fallback to all students if testing with unmapped course code
+        if not enrolled_students.exists():
+            enrolled_students = User.objects.filter(role='STUDENT').distinct()
 
         enrolled_ids = set(enrolled_students.values_list('id', flat=True))
         
@@ -238,65 +241,107 @@ class ScanView(APIView):
         if request.user.role != 'LECTURER':
             return Response({"error": "Only lecturers can perform scans"}, status=status.HTTP_403_FORBIDDEN)
 
-        payload = request.data.get('payload') # The encrypted QR string
+        payload = request.data.get('payload') # The encrypted QR string or fallback
         session_id = request.data.get('session_id')
+        manual_student_id = request.data.get('student_id')
         
         # Optional: Lecturer's location for proximity check
         lecturer_lat = float(request.data.get('lecturer_latitude', 0))
         lecturer_lon = float(request.data.get('lecturer_longitude', 0))
 
-        if not payload or not session_id:
-             return Response({"error": "Missing parameters"}, status=status.HTTP_400_BAD_REQUEST)
+        if not session_id or (not payload and not manual_student_id):
+             return Response({"error": "Missing parameters (session_id and payload or student_id required)"}, status=status.HTTP_400_BAD_REQUEST)
 
         session = get_object_or_404(LectureSession, id=session_id)
 
-        # 1. Decrypt
-        data = decrypt_payload(payload)
-        if not data:
-            log_security_incident(
-                user=None,
-                session=session,
-                incident_type='INVALID_TOKEN',
-                severity='MEDIUM',
-                description="Lecturer scanned corrupted or invalid QR code payload."
-            )
-            return Response({"error": "Invalid or corrupted QR code"}, status=status.HTTP_400_BAD_REQUEST)
+        # 1. Option A: Manual Override by Lecturer (direct roster click / student ID)
+        if manual_student_id:
+            s_lookup = str(manual_student_id).strip()
+            student = None
+            if s_lookup.isdigit():
+                student = User.objects.filter(id=int(s_lookup), role='STUDENT').first()
+            if not student:
+                student = User.objects.filter(username=s_lookup, role='STUDENT').first()
+            if not student:
+                return Response({"error": f"Student '{manual_student_id}' not found in registry"}, status=status.HTTP_404_NOT_FOUND)
 
-        # 2. Check Timestamp (60s validity)
-        timestamp_str = data.get('timestamp')
-        if not timestamp_str:
-             return Response({"error": "Invalid payload structure"}, status=status.HTTP_400_BAD_REQUEST)
-        
-        try:
-            ts = datetime.datetime.fromisoformat(timestamp_str)
-            now = datetime.datetime.utcnow()
-            diff = (now - ts).total_seconds()
-            if diff > 60:
+            record, created = AttendanceRecord.objects.get_or_create(student=student, session=session)
+            record.lecturer_scanned = True
+            record.biometric_verified = True
+            record.verification_method = 'NONE'
+            record.save()
+
+            broadcast_dashboard_update(session.id, "STUDENT_VERIFIED", {
+                "student_id": student.id,
+                "username": student.username,
+                "first_name": student.first_name,
+                "last_name": student.last_name,
+                "verification_method": "NONE",
+                "status": "verified",
+                "timestamp": record.timestamp.isoformat()
+            })
+
+            return Response({
+                "status": "VERIFIED",
+                "message": f"Student {student.get_full_name() or student.username} manually verified.",
+                "student_name": student.get_full_name() or student.username
+            })
+
+        # 2. Option B: Fallback / plaintext token (e.g. ATTENDA:STU:<student_id>:<ts>:<nonce>)
+        if isinstance(payload, str) and payload.startswith('ATTENDA:STU:'):
+            parts = payload.split(':')
+            if len(parts) >= 3 and parts[2].isdigit():
+                student_id = int(parts[2])
+                student = get_object_or_404(User, id=student_id, role='STUDENT')
+            else:
+                return Response({"error": "Invalid fallback QR format"}, status=status.HTTP_400_BAD_REQUEST)
+        else:
+            # 3. Option C: Fernet Encrypted Dynamic Token
+            data = decrypt_payload(payload)
+            if not data:
                 log_security_incident(
                     user=None,
                     session=session,
                     incident_type='INVALID_TOKEN',
-                    severity='LOW',
-                    description=f"Attempted check-in with expired QR code (expired by {int(diff)}s)."
+                    severity='MEDIUM',
+                    description="Lecturer scanned corrupted or invalid QR code payload."
                 )
-                return Response({"error": "QR code expired"}, status=status.HTTP_400_BAD_REQUEST)
-            if diff < -5: # Clock skew allowance
-                 return Response({"error": "Invalid timestamp"}, status=status.HTTP_400_BAD_REQUEST)
+                return Response({"error": "Invalid or corrupted QR code"}, status=status.HTTP_400_BAD_REQUEST)
 
-        except ValueError:
-             return Response({"error": "Invalid timestamp format"}, status=status.HTTP_400_BAD_REQUEST)
+            # Check Timestamp (60s validity)
+            timestamp_str = data.get('timestamp')
+            if not timestamp_str:
+                 return Response({"error": "Invalid payload structure"}, status=status.HTTP_400_BAD_REQUEST)
+            
+            try:
+                ts = datetime.datetime.fromisoformat(timestamp_str)
+                now = datetime.datetime.utcnow()
+                diff = (now - ts).total_seconds()
+                if diff > 60:
+                    log_security_incident(
+                        user=None,
+                        session=session,
+                        incident_type='INVALID_TOKEN',
+                        severity='LOW',
+                        description=f"Attempted check-in with expired QR code (expired by {int(diff)}s)."
+                    )
+                    return Response({"error": "QR code expired"}, status=status.HTTP_400_BAD_REQUEST)
+                if diff < -5: # Clock skew allowance
+                     return Response({"error": "Invalid timestamp"}, status=status.HTTP_400_BAD_REQUEST)
 
-        student_id = data.get('student_id')
-        student = get_object_or_404(User, id=student_id)
+            except ValueError:
+                 return Response({"error": "Invalid timestamp format"}, status=status.HTTP_400_BAD_REQUEST)
 
-        # 3. Check Location (Lecturer vs Session coordinates)
+            student_id = data.get('student_id')
+            student = get_object_or_404(User, id=student_id, role='STUDENT')
+
+        # Check Location (Lecturer vs Session coordinates)
         if session.latitude is not None and session.longitude is not None:
              dist = haversine(float(session.latitude), float(session.longitude), lecturer_lat, lecturer_lon)
              if dist > 50:
-                 # Note: Geofence violation is not logged as security incident per user system instructions
-                 return Response({"error": "You are too far from the session location to scan"}, status=status.HTTP_403_FORBIDDEN)
+                  return Response({"error": "You are too far from the session location to scan"}, status=status.HTTP_403_FORBIDDEN)
         
-        # 4. Success - Trigger Biometric Unlock on student device
+        # Success - Trigger Biometric Unlock on student device
         record, created = AttendanceRecord.objects.get_or_create(student=student, session=session)
         record.lecturer_scanned = True
         record.save()
@@ -307,6 +352,7 @@ class ScanView(APIView):
             {
                 "type": "biometric_unlock",
                 "session_id": session.id,
+                "course_code": session.course_code,
                 "message": "Verify identity now"
             }
         )
@@ -1203,12 +1249,21 @@ class StudentAnalyticsView(APIView):
         
         student = request.user
         assigned_units = student.assigned_units.all()
+        if not assigned_units.exists() and student.course:
+            assigned_units = student.course.units.all()
+        if not assigned_units.exists():
+            assigned_units = Unit.objects.all()
+
+        unit_ids = set(assigned_units.values_list('id', flat=True))
+        attended_unit_codes = AttendanceRecord.objects.filter(student=student).values_list('session__course_code', flat=True).distinct()
+        extra_units = Unit.objects.filter(code__in=attended_unit_codes).exclude(id__in=unit_ids)
+        all_units_to_check = list(assigned_units) + list(extra_units)
         
         unit_stats = []
         total_attended = 0
         total_sessions = 0
         
-        for unit in assigned_units:
+        for unit in all_units_to_check:
             # All sessions matching this unit's code
             sessions = LectureSession.objects.filter(course_code=unit.code)
             sessions_count = sessions.count()
@@ -2019,7 +2074,9 @@ class AdminDashboardOverviewView(APIView):
         below_75_pct = round((at_risk_count / total_students_count * 100), 1) if total_students_count > 0 else 0.0
 
         selected_course = request.query_params.get('course')
-        available_courses = list(LectureSession.objects.values_list('course_code', flat=True).distinct())
+        db_unit_codes = set(Unit.objects.values_list('code', flat=True))
+        session_codes = set(LectureSession.objects.values_list('course_code', flat=True))
+        available_courses = sorted(list(db_unit_codes | session_codes))
 
         trend_data = []
         for i in range(6, -1, -1):

@@ -25,13 +25,16 @@ export default function App() {
   useEffect(() => {
     if (!currentUser) return;
 
+    let lastSyncTimestamp = Date.now();
+
     const fetchSync = async () => {
       try {
         const res = await adminFetch('/admin/overview/');
         if (res.ok) {
           const d = await res.json();
           setInProgressCount(d.in_progress_count || 0);
-          setLastSyncSeconds(Math.floor(Math.random() * 8) + 1);
+          lastSyncTimestamp = Date.now();
+          setLastSyncSeconds(0);
         }
       } catch (e) {
         // Silently keep polling
@@ -39,8 +42,15 @@ export default function App() {
     };
 
     fetchSync();
-    const interval = setInterval(fetchSync, 10000);
-    return () => clearInterval(interval);
+    const pollInterval = setInterval(fetchSync, 10000);
+    const ticker = setInterval(() => {
+      setLastSyncSeconds(Math.max(0, Math.floor((Date.now() - lastSyncTimestamp) / 1000)));
+    }, 1000);
+
+    return () => {
+      clearInterval(pollInterval);
+      clearInterval(ticker);
+    };
   }, [currentUser]);
 
   if (!currentUser) {

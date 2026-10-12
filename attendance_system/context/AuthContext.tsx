@@ -3,9 +3,12 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
+import { getApiBaseUrl } from '@/lib/api';
+import { ensureFirebaseBackend, isApkPlatform } from '@/lib/firebaseBackend';
 
 interface User {
     id: number;
+    username: string;
     email: string;
     first_name: string;
     last_name: string;
@@ -65,6 +68,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } else {
             console.log('[AuthContext] No valid session found');
         }
+
+        if (isApkPlatform() || process.env.NEXT_PUBLIC_FORCE_FIREBASE) {
+            ensureFirebaseBackend().catch((err) =>
+                console.warn('[AuthContext] Initial Firebase backend resolution error:', err)
+            );
+        }
+
         setIsLoading(false);
     }, []);
 
@@ -108,7 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             // Let's skip importing apiRequest here to avoid circular dep risk and just use fetch directly or move apiRequest out.
             // Or, just implement a simple fetch here.
 
-            const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/auth/profile/`, {
+            const res = await fetch(`${getApiBaseUrl()}/api/auth/profile/`, {
                 headers: {
                     'Authorization': `Bearer ${currentToken}`
                 }

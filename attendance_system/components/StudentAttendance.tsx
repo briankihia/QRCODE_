@@ -36,7 +36,7 @@ export default function StudentAttendance() {
   // Flow State
   const [status, setStatus] = useState<CheckInState>('ROTATING');
   const [sessionId, setSessionId] = useState<number | null>(null);
-  const [sessionCode, setSessionCode] = useState<string>('SESS-401');
+  const [sessionCode, setSessionCode] = useState<string>('ACTIVE NODE');
   const [message, setMessage] = useState<string>('Awaiting lecturer scanner handshake...');
   const [signatureSubmitted, setSignatureSubmitted] = useState<boolean>(false);
   const [biometricStatus, setBiometricStatus] = useState({
@@ -141,8 +141,25 @@ export default function StudentAttendance() {
     }
   }, [lastMessage]);
 
+  // Auto-detect active classroom session from registry
+  useEffect(() => {
+    apiRequest<any[]>(endpoints.lecturerSessions)
+      .then((sessions) => {
+        const active = sessions.find((s) => s.is_active);
+        if (active) {
+          setSessionId(active.id);
+          setSessionCode(active.course_code);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const triggerHandshake = (sId?: number, cCode?: string) => {
-    const resolvedSid = sId || 401;
+    const resolvedSid = sId || sessionId;
+    if (!resolvedSid) {
+      toast.info('No active classroom session found. Awaiting lecturer broadcast.');
+      return;
+    }
     setSessionId(resolvedSid);
     if (cCode) setSessionCode(cCode);
     else setSessionCode(`SESS-${resolvedSid}`);
@@ -330,8 +347,8 @@ export default function StudentAttendance() {
         {status === 'ROTATING' && (
           <div className="mt-4 pt-4 border-t border-[#1C1F25] text-center">
             <button
-              onClick={() => triggerHandshake(401, 'CS-401')}
-              className="text-[11px] font-mono text-zinc-400 hover:text-[#3ED6B8] transition-colors inline-flex items-center gap-1.5"
+              onClick={() => triggerHandshake(sessionId || undefined, sessionCode !== 'ACTIVE NODE' ? sessionCode : undefined)}
+              className="text-[11px] font-mono text-zinc-400 hover:text-[#3ED6B8] transition-colors inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Sparkles size={12} className="text-[#3ED6B8]" />
               [ Sim Handshake Signal ]

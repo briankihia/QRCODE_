@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/context/AuthContext';
-import { apiRequest, endpoints } from '@/lib/api';
+import { apiRequest, endpoints, getApiBaseUrl } from '@/lib/api';
+import { isApkPlatform, refreshFirebaseBackend, ensureFirebaseBackend } from '@/lib/firebaseBackend';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -13,7 +14,34 @@ export default function LoginPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [backendUrl, setBackendUrl] = useState('');
+  const [isRefreshingBackend, setIsRefreshingBackend] = useState(false);
+  const [isApk, setIsApk] = useState(false);
   const { login } = useAuth();
+
+  useEffect(() => {
+    setIsApk(isApkPlatform());
+    setBackendUrl(getApiBaseUrl());
+
+    if (isApkPlatform() || process.env.NEXT_PUBLIC_FORCE_FIREBASE) {
+      ensureFirebaseBackend().then((resolved) => {
+        setBackendUrl(resolved);
+      }).catch(console.error);
+    }
+  }, []);
+
+  const handleRefreshBackend = async () => {
+    setIsRefreshingBackend(true);
+    try {
+      const updated = await refreshFirebaseBackend();
+      setBackendUrl(updated);
+      toast.success(`Updated backend from Firebase: ${updated}`);
+    } catch (e: any) {
+      toast.error(e.message || 'Failed to refresh backend from Firebase');
+    } finally {
+      setIsRefreshingBackend(false);
+    }
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -190,6 +218,30 @@ export default function LoginPage() {
               <span className="font-bold text-[#F5A524]">admin</span>
               <span className="text-[9px] text-zinc-500">Admin</span>
             </button>
+          </div>
+
+          {/* Backend Telemetry Target (Active in APK) */}
+          <div className="pt-3 border-t border-[#1C1F25]/80 flex items-center justify-between text-[10px] font-mono">
+            <div className="flex items-center gap-1.5 truncate">
+              <span className={`w-1.5 h-1.5 rounded-full ${isApk ? 'bg-[#3ED6B8] animate-pulse' : 'bg-zinc-600'}`} />
+              <span className="text-zinc-500 uppercase tracking-wider font-semibold">
+                {isApk ? 'APK NODE:' : 'API NODE:'}
+              </span>
+              <span className="text-zinc-400 font-mono truncate max-w-[190px]" title={backendUrl}>
+                {backendUrl || 'Resolving...'}
+              </span>
+            </div>
+            {isApk && (
+              <button
+                type="button"
+                onClick={handleRefreshBackend}
+                disabled={isRefreshingBackend}
+                className="p-1 hover:text-[#3ED6B8] text-zinc-500 hover:bg-[#191C22] rounded transition-all active:scale-90"
+                title="Fetch latest backend from Firebase Console"
+              >
+                <RefreshCw size={12} className={isRefreshingBackend ? 'animate-spin text-[#3ED6B8]' : ''} />
+              </button>
+            )}
           </div>
         </div>
       </div>

@@ -1,11 +1,9 @@
+import { getResolvedApiBaseUrl, ensureFirebaseBackend, isApkPlatform } from './firebaseBackend';
+
 const DEFAULT_API_URL = 'http://localhost:8000';
 
 export function getApiBaseUrl(): string {
-  if (typeof window !== 'undefined') {
-    const custom = localStorage.getItem('api_base_url');
-    if (custom) return custom.replace(/\/+$/, '');
-  }
-  return (process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL).replace(/\/+$/, '');
+  return getResolvedApiBaseUrl();
 }
 
 interface RequestOptions extends RequestInit {
@@ -21,6 +19,11 @@ export function getSocketUrl(endpoint: string): string {
 
 export async function apiRequest<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
   const { token, headers, ...customConfig } = options;
+
+  // On APK platform, ensure the backend URL has been resolved from Firebase
+  if (isApkPlatform() || process.env.NEXT_PUBLIC_FORCE_FIREBASE) {
+    await ensureFirebaseBackend();
+  }
 
   const config: RequestInit = {
     method: 'GET',

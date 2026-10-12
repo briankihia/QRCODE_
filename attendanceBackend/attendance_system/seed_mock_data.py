@@ -155,8 +155,15 @@ def run_seed():
             stu.primary_device_id = hw_id
             stu.role = "STUDENT"
             stu.save()
+
+        # Dynamically link assigned units for this student's program and year
+        units_for_stu = Unit.objects.filter(course=crs, year=yr)
+        if not units_for_stu.exists():
+            units_for_stu = Unit.objects.filter(course=crs)
+        stu.assigned_units.set(units_for_stu)
+
         students.append((stu, profile_risk))
-    print(f"Configured {len(students)} cohort students with device hardware bindings.")
+    print(f"Configured {len(students)} cohort students with units and device hardware bindings.")
 
     # 5. Sessions over 7 days (Past 6 days + Today)
     now = timezone.now()
@@ -247,7 +254,15 @@ def run_seed():
     unverified_abandonment_count = 0
 
     for sess in sessions_created:
-        for stu, risk_profile in students:
+        cohort_students = [
+            (stu, r_prof) for (stu, r_prof) in students
+            if stu.assigned_units.filter(code=sess.course_code).exists()
+            or (stu.course and stu.course.units.filter(code=sess.course_code).exists())
+        ]
+        if not cohort_students:
+            cohort_students = students[:4]
+
+        for stu, risk_profile in cohort_students:
             # Determine attendance likelihood based on risk tier
             if risk_profile == "HIGH":
                 attended = random.random() < 0.94 # 94% attendance
@@ -308,16 +323,16 @@ def run_seed():
         )
     print(f"Seeded {len(incidents_spec)} security incidents in audit feed.")
 
-    print("\n✅ MOCK DATA SEEDING COMPLETE!")
+    print("\n[SUCCESS] MOCK DATA SEEDING COMPLETE!")
     print("--------------------------------------------------")
     print("Test Logins (all password: password123):")
-    print("  • Superuser Platform Admin:  admin")
-    print("  • UoN Campus Admin:          uon_admin")
-    print("  • Strathmore Admin:          strath_admin")
-    print("  • Acme Enterprise Admin:     acme_admin")
-    print("  • Faculty Lecturer:          prof_x (also dr_smith, prof_adams)")
-    print("  • High-Attendance Student:   logan, ST202401, ST202405")
-    print("  • Academic Risk Students:    ST202403, ST202404, ST202407 (<75% threshold)")
+    print("  * Superuser Platform Admin:  admin")
+    print("  * UoN Campus Admin:          uon_admin")
+    print("  * Strathmore Admin:          strath_admin")
+    print("  * Acme Enterprise Admin:     acme_admin")
+    print("  * Faculty Lecturer:          prof_x (also dr_smith, prof_adams)")
+    print("  * High-Attendance Student:   logan, ST202401, ST202405")
+    print("  * Academic Risk Students:    ST202403, ST202404, ST202407 (<75% threshold)")
     print("--------------------------------------------------")
 
 if __name__ == "__main__":

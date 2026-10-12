@@ -63,9 +63,50 @@ export default function LecturerSession() {
   const [manualStudentId, setManualStudentId] = useState<string>('');
   const [manualLoading, setManualLoading] = useState<boolean>(false);
   const [rosterList, setRosterList] = useState<EnrolledStudentItem[]>([]);
+  const [availableUnits, setAvailableUnits] = useState<{ id: number; code: string; name: string; year: number }[]>([]);
 
   // End Session Confirmation Dialog
   const [confirmEndOpen, setConfirmEndOpen] = useState<boolean>(false);
+
+  // Fetch available units from registry as fallback if not in assigned_units
+  useEffect(() => {
+    const fetchUnits = async () => {
+      try {
+        const units = await apiRequest<any[]>(endpoints.unitsList);
+        if (units && Array.isArray(units)) {
+          setAvailableUnits(units);
+        }
+      } catch (err) {
+        console.warn('Failed to load dynamic units list', err);
+      }
+    };
+    fetchUnits();
+  }, []);
+
+  // Populate cohort attendees in manual entry modal from active session stats
+  useEffect(() => {
+    if (manualOpen && sessionId) {
+      apiRequest<any>(endpoints.getStats(sessionId))
+        .then((stats) => {
+          const absent = (stats.absent || []).map((s: any) => ({
+            id: s.student_id,
+            username: s.username,
+            first_name: s.first_name,
+            last_name: s.last_name,
+            status: 'Absent',
+          }));
+          const pending = (stats.scanned_pending || []).map((s: any) => ({
+            id: s.student_id,
+            username: s.username,
+            first_name: s.first_name,
+            last_name: s.last_name,
+            status: 'Pending Bio',
+          }));
+          setRosterList([...absent, ...pending]);
+        })
+        .catch((err) => console.warn('Could not load session roster for manual modal', err));
+    }
+  }, [manualOpen, sessionId, checkInsReceived]);
 
   // Check for any currently active session on mount
   useEffect(() => {
@@ -266,12 +307,14 @@ export default function LecturerSession() {
                       {u.code} — {u.name} (Yr {u.year})
                     </option>
                   ))
+                ) : availableUnits.length > 0 ? (
+                  availableUnits.map((u) => (
+                    <option key={u.id} value={u.code}>
+                      {u.code} — {u.name} (Yr {u.year})
+                    </option>
+                  ))
                 ) : (
-                  <>
-                    <option value="CS-401">CS-401 — Distributed Systems</option>
-                    <option value="CS-302">CS-302 — Database Systems</option>
-                    <option value="SE-404">SE-404 — Software Architecture</option>
-                  </>
+                  <option value="" disabled>No units found in registry</option>
                 )}
               </select>
             </div>
@@ -390,6 +433,55 @@ export default function LecturerSession() {
                   >
                     {manualLoading ? 'Verifying...' : 'Mark Present'}
                   </Button>
+                </div>
+
+                {/* Enrolled Students Quick-Click List */}
+                <div className="space-y-2 mt-2">
+                  <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                    <span>COHORT ATTENDEES ({rosterList.length})</span>
+                    <span className="text-[10px] text-zinc-500">1-Click Verify</span>
+                  </div>
+                  <div className="max-h-52 overflow-y-auto space-y-1.5 custom-scrollbar pr-1">
+                    {rosterList.length === 0 ? (
+                      <p className="text-xs text-zinc-500 font-mono py-4 text-center">
+                        All enrolled cohort attendees have checked in!
+                      </p>
+                    ) : (
+                      rosterList
+                        .filter((stu) => {
+                          if (!manualStudentId) return true;
+                          const q = manualStudentId.toLowerCase();
+                          return (
+                            stu.username.toLowerCase().includes(q) ||
+                            (stu.first_name && stu.first_name.toLowerCase().includes(q)) ||
+                            (stu.last_name && stu.last_name.toLowerCase().includes(q))
+                          );
+                        })
+                        .map((stu) => (
+                          <div
+                            key={stu.id}
+                            className="flex items-center justify-between p-2 rounded-lg bg-[#0A0B0D] border border-[#1C1F25] hover:border-white/20 transition-all text-xs"
+                          >
+                            <div>
+                              <span className="font-semibold text-white block">
+                                {stu.first_name ? `${stu.first_name} ${stu.last_name || ''}` : stu.username}
+                              </span>
+                              <span className="font-mono text-[10px] text-zinc-400">
+                                {stu.username} {(stu as any).status ? `• ${(stu as any).status}` : ''}
+                              </span>
+                            </div>
+                            <Button
+                              size="sm"
+                              disabled={manualLoading}
+                              onClick={() => handleManualVerify(stu.id)}
+                              className="h-7 px-2.5 bg-[#173F38] hover:bg-[#3ED6B8] text-[#3ED6B8] hover:text-black border border-[#3ED6B8]/40 font-bold text-[10px] rounded cursor-pointer"
+                            >
+                              Mark Present
+                            </Button>
+                          </div>
+                        ))
+                    )}
+                  </div>
                 </div>
               </div>
             </DialogContent>

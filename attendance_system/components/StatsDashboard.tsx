@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useRef } from 'react';
-import { apiRequest, endpoints, getSocketUrl } from '@/lib/api';
+import { apiRequest, endpoints, getSocketUrl, getApiBaseUrl } from '@/lib/api';
 import { toast } from 'sonner';
 import {
   Download,
@@ -144,7 +144,7 @@ export default function StatsDashboard({ sessionId }: StatsDashboardProps) {
       const token =
         typeof window !== 'undefined' ? localStorage.getItem('auth_token') : '';
       const res = await fetch(
-        `http://localhost:8000${endpoints.exportPDF(sessionId)}`,
+        `${getApiBaseUrl()}${endpoints.exportPDF(sessionId)}`,
         {
           headers: {
             ...(token ? { Authorization: `Bearer ${token}` } : {}),

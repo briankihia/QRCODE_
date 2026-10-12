@@ -19,7 +19,7 @@ import {
   Fingerprint,
   Camera,
 } from 'lucide-react';
-import { apiRequest, endpoints } from '@/lib/api';
+import { apiRequest, endpoints, getApiBaseUrl } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
@@ -181,7 +181,7 @@ export default function HistoryView({
       const token =
         typeof window !== 'undefined' ? localStorage.getItem('auth_token') : '';
       const res = await fetch(
-        `http://localhost:8000${endpoints.exportPDF(sessionId)}`,
+        `${getApiBaseUrl()}${endpoints.exportPDF(sessionId)}`,
         {
           headers: {
             ...(token ? { Authorization: `Bearer ${token}` } : {}),

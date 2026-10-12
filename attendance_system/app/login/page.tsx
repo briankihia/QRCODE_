@@ -5,125 +5,194 @@ import { useAuth } from '@/context/AuthContext';
 import { apiRequest, endpoints } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
-import Link from 'next/link';
+import { Shield, Lock, User, Radio, RefreshCw, KeyRound, Sparkles } from 'lucide-react';
 
 export default function LoginPage() {
-    const [username, setUsername] = useState('');
-    const [password, setPassword] = useState('');
-    const [loading, setLoading] = useState(false);
-    const { login } = useAuth();
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const { login } = useAuth();
 
-    const handleLogin = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setLoading(true);
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
 
-        try {
-            const payload = { username, password };
-            console.log('[Login] Submitting payload:', payload);
+    try {
+      const payload = { username, password };
+      console.log('[Login] Submitting payload:', payload);
 
-            const data = await apiRequest<{ access: string; refresh: string }>(endpoints.login, {
-                method: 'POST',
-                body: JSON.stringify(payload),
-            });
-
-            console.log('[Login] Success, received data:', data);
-
-            console.log('[Login] Success, received tokens. Fetching profile...');
-
-            // Fetch user profile using the new token
-            const user = await apiRequest<any>(endpoints.profile, {
-                token: data.access, // explicit token since it might not be in localStorage yet/context update is async-ish for this flow
-            });
-
-            // Normalize role to lowercase to match frontend expectations ('student' | 'lecturer')
-            if (user.role) {
-                user.role = user.role.toLowerCase();
-            }
-
-            console.log('[Login] Fetched user profile:', user);
-            login(data.access, data.refresh, user);
-
-        } catch (error: any) {
-            console.error('[Login] Error:', error);
-            toast.error(error.message || 'Invalid username or password');
-        } finally {
-            setLoading(false);
+      const data = await apiRequest<{ access: string; refresh: string }>(
+        endpoints.login,
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
         }
-    };
+      );
 
-    return (
-        <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-            <Card className="w-full max-w-md">
-                <CardHeader className="space-y-1">
-                    <CardTitle className="text-2xl font-bold text-center">Sign in</CardTitle>
-                    <p className="text-center text-gray-500 text-sm">
-                        Enter your username and password to access your account
-                    </p>
-                </CardHeader>
-                <CardContent>
-                    <form onSubmit={handleLogin} className="space-y-4">
-                        <div className="space-y-2">
-                            <Label htmlFor="username">Username</Label>
-                            <Input
-                                id="username"
-                                type="text"
-                                placeholder="Enter your username"
-                                value={username}
-                                onChange={(e) => setUsername(e.target.value)}
-                                required
-                            />
-                        </div>
-                        <div className="space-y-2">
-                            <Label htmlFor="password">Password</Label>
-                            <Input
-                                id="password"
-                                type="password"
-                                value={password}
-                                onChange={(e) => setPassword(e.target.value)}
-                                required
-                            />
-                        </div>
-                        <Button type="submit" className="w-full" disabled={loading}>
-                            {loading ? 'Signing in...' : 'Sign In'}
-                        </Button>
-                    </form>
-                </CardContent>
-                <CardFooter className="flex flex-col gap-2 pt-2 border-t">
-                    <p className="text-xs text-muted-foreground font-medium">Quick Demo Accounts:</p>
-                    <div className="flex gap-2 w-full">
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="flex-1 text-xs"
-                            onClick={() => { setUsername('prof_x'); setPassword('password123'); }}
-                        >
-                            Lecturer (prof_x)
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="flex-1 text-xs"
-                            onClick={() => { setUsername('logan'); setPassword('password123'); }}
-                        >
-                            Student (logan)
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="flex-1 text-xs"
-                            onClick={() => { setUsername('admin'); setPassword('admin123'); }}
-                        >
-                            Admin
-                        </Button>
-                    </div>
-                </CardFooter>
-            </Card>
+      console.log('[Login] Success, received tokens. Fetching profile...');
+
+      // Fetch user profile using the new token
+      const user = await apiRequest<any>(endpoints.profile, {
+        token: data.access,
+      });
+
+      // Normalize role to lowercase ('student' | 'lecturer' | 'admin')
+      if (user.role) {
+        user.role = user.role.toLowerCase();
+      }
+
+      console.log('[Login] Fetched user profile:', user);
+      login(data.access, data.refresh, user);
+      toast.success(`Welcome back, ${user.first_name || user.username}!`);
+    } catch (error: any) {
+      console.error('[Login] Error:', error);
+      toast.error(error.message || 'Invalid username or password');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-[#0A0B0D] text-[#F1F5FA] px-4 selection:bg-[#3ED6B8]/20 selection:text-[#3ED6B8]">
+      <div className="relative w-full max-w-md bg-[#131519] border border-[#1C1F25] rounded-2xl p-6 shadow-2xl hud-frame animate-in fade-in duration-300">
+        {/* Tactical Corner Brackets */}
+        <div className="hud-frame-tl" />
+        <div className="hud-frame-tr" />
+        <div className="hud-frame-bl" />
+        <div className="hud-frame-br" />
+
+        {/* Background Grid Pattern */}
+        <div
+          className="absolute inset-0 opacity-[0.03] pointer-events-none rounded-2xl"
+          style={{
+            backgroundImage:
+              'linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)',
+            backgroundSize: '16px 16px',
+          }}
+        />
+
+        {/* Header Section */}
+        <div className="text-center space-y-2 mb-6">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#173F38]/60 border border-[#3ED6B8]/40 text-[#3ED6B8] font-mono text-[9px] uppercase tracking-widest">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#3ED6B8] animate-ping" />
+            ATTENDA SECURE NODE
+          </div>
+
+          <h1 className="text-2xl font-black text-white tracking-tight">
+            Sign In to Account
+          </h1>
+          <p className="text-xs text-zinc-400">
+            Enter institutional credentials to initialize biometric session
+          </p>
         </div>
-    );
+
+        {/* Login Form */}
+        <form onSubmit={handleLogin} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label
+              htmlFor="username"
+              className="font-mono text-[10px] uppercase tracking-wider text-zinc-400 flex items-center gap-1.5"
+            >
+              <User size={12} className="text-[#3ED6B8]" />
+              Username / Registration No
+            </Label>
+            <Input
+              id="username"
+              type="text"
+              placeholder="e.g. logan or prof_x"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              required
+              className="h-12 bg-[#0A0B0D] border-[#1C1F25] focus:border-[#3ED6B8] rounded-xl px-3.5 text-xs text-white placeholder:text-zinc-600 focus:ring-1 focus:ring-[#3ED6B8]/30 transition-all font-mono"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label
+              htmlFor="password"
+              className="font-mono text-[10px] uppercase tracking-wider text-zinc-400 flex items-center gap-1.5"
+            >
+              <Lock size={12} className="text-[#3ED6B8]" />
+              Password
+            </Label>
+            <Input
+              id="password"
+              type="password"
+              placeholder="••••••••••••"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              className="h-12 bg-[#0A0B0D] border-[#1C1F25] focus:border-[#3ED6B8] rounded-xl px-3.5 text-xs text-white placeholder:text-zinc-600 focus:ring-1 focus:ring-[#3ED6B8]/30 transition-all"
+            />
+          </div>
+
+          <Button
+            type="submit"
+            disabled={loading}
+            className="w-full h-12 bg-[#5B6EF5] hover:bg-[#5B6EF5]/90 text-white font-bold rounded-xl text-xs shadow-[0_0_20px_rgba(91,110,245,0.35)] transition-all active:scale-[0.98] mt-2"
+          >
+            {loading ? (
+              <span className="flex items-center gap-2">
+                <RefreshCw size={15} className="animate-spin" />
+                Authenticating Node...
+              </span>
+            ) : (
+              <span className="flex items-center gap-2">
+                <Shield size={15} />
+                Sign In
+              </span>
+            )}
+          </Button>
+        </form>
+
+        {/* Quick Demo Credentials Footer */}
+        <div className="mt-6 pt-5 border-t border-[#1C1F25] space-y-2.5">
+          <div className="flex items-center justify-between font-mono text-[9px] text-zinc-500 uppercase tracking-wider font-bold">
+            <span>QUICK DEMO ACCOUNTS</span>
+            <span className="text-[#3ED6B8]">1-CLICK PRESETS</span>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              className="py-2 px-2 bg-[#191C22] hover:bg-[#1C1F25] border border-[#1C1F25] hover:border-[#5B6EF5]/50 text-white rounded-lg text-[11px] font-mono transition-all text-center flex flex-col items-center gap-0.5 active:scale-95"
+              onClick={() => {
+                setUsername('prof_x');
+                setPassword('password123');
+              }}
+            >
+              <span className="font-bold text-[#5B6EF5]">prof_x</span>
+              <span className="text-[9px] text-zinc-500">Lecturer</span>
+            </button>
+
+            <button
+              type="button"
+              className="py-2 px-2 bg-[#191C22] hover:bg-[#1C1F25] border border-[#1C1F25] hover:border-[#3ED6B8]/50 text-white rounded-lg text-[11px] font-mono transition-all text-center flex flex-col items-center gap-0.5 active:scale-95"
+              onClick={() => {
+                setUsername('logan');
+                setPassword('password123');
+              }}
+            >
+              <span className="font-bold text-[#3ED6B8]">logan</span>
+              <span className="text-[9px] text-zinc-500">Student</span>
+            </button>
+
+            <button
+              type="button"
+              className="py-2 px-2 bg-[#191C22] hover:bg-[#1C1F25] border border-[#1C1F25] hover:border-[#F5A524]/50 text-white rounded-lg text-[11px] font-mono transition-all text-center flex flex-col items-center gap-0.5 active:scale-95"
+              onClick={() => {
+                setUsername('admin');
+                setPassword('password123');
+              }}
+            >
+              <span className="font-bold text-[#F5A524]">admin</span>
+              <span className="text-[9px] text-zinc-500">Admin</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }

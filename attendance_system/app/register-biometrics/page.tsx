@@ -1,98 +1,120 @@
-"use client";
+'use client';
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiRequest, endpoints } from '@/lib/api';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from 'sonner';
 import { create } from '@github/webauthn-json';
+import { Fingerprint, Shield, ArrowLeft, RefreshCw, CheckCircle2 } from 'lucide-react';
 
 export default function RegisterBiometrics() {
-    const [loading, setLoading] = useState(false);
-    const [status, setStatus] = useState<'idle' | 'success' | 'error'>('idle');
-    const router = useRouter();
+  const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  const router = useRouter();
 
-    const handleRegister = async () => {
-        setLoading(true);
-        setStatus('idle');
-        try {
-            // 1. Get Challenge
-            console.log("Starting Biometric Registration...");
-            const options = await apiRequest<any>(endpoints.registerBiometricChallenge, {
-                method: 'POST',
-                credentials: 'include',
-            });
-            console.log("1. Received Registration Options:", options);
-
-            // 2. Create Credentials using WebAuthn
-            // @github/webauthn-json handles the base64 conversions automatically if we use `create(parseCreationOptionsFromJSON(options))`
-            // The backend returns the options as a dict (JSON), so we need to bridge it.
-
-            console.log("2. Calling WebAuthn create() with options...");
-            const credential = await create(options);
-            console.log("3. WebAuthn Credential Created:", credential);
-
-            // 3. Verify
-            console.log("4. Sending credential for verification...");
-            const verification = await apiRequest(endpoints.registerBiometricVerify, {
-                method: 'POST',
-                body: JSON.stringify(credential),
-                credentials: 'include',
-            });
-            console.log("5. Verification Response:", verification);
-
-            toast.success('Device registered successfully!');
-            setStatus('success');
-
-            // Redirect after short delay
-            setTimeout(() => {
-                router.push('/');
-            }, 2000);
-
-        } catch (error: any) {
-            console.error('Registration failed', error);
-            setStatus('error');
-            toast.error(error.message || 'Failed to register device');
-        } finally {
-            setLoading(false);
+  const handleRegister = async () => {
+    setLoading(true);
+    setStatus('idle');
+    try {
+      console.log('Starting Biometric Registration...');
+      const options = await apiRequest<any>(
+        endpoints.registerBiometricChallenge,
+        {
+          method: 'POST',
+          credentials: 'include',
         }
-    };
+      );
 
-    return (
-        <div className="flex min-h-screen items-center justify-center p-4 bg-gray-50 dark:bg-gray-900">
-            <Card className="w-full max-w-md">
-                <CardHeader>
-                    <CardTitle>Register Device</CardTitle>
-                    <CardDescription>
-                        Register this device for biometric attendance verification.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                    <div className="bg-blue-50 dark:bg-blue-900/20 p-4 rounded-lg text-sm text-blue-700 dark:text-blue-300">
-                        <p>
-                            Please ensure you are on the device you intend to use for class attendance.
-                            We will use your device's fingerprint or face scanner.
-                        </p>
-                    </div>
+      console.log('Calling WebAuthn create()...');
+      const credential = await create(options);
 
-                    <Button
-                        onClick={handleRegister}
-                        className="w-full"
-                        disabled={loading || status === 'success'}
-                    >
-                        {loading ? 'Registering...' : status === 'success' ? 'Registered!' : 'Register Biometrics'}
-                    </Button>
+      const verification = await apiRequest(endpoints.registerBiometricVerify, {
+        method: 'POST',
+        body: JSON.stringify(credential),
+        credentials: 'include',
+      });
 
-                    <Button
-                        variant="ghost"
-                        className="w-full mt-2"
-                        onClick={() => router.back()}
-                    >
-                        Cancel
-                    </Button>
-                </CardContent>
-            </Card>
+      toast.success('Device passkey registered successfully!');
+      setStatus('success');
+
+      setTimeout(() => {
+        router.push('/');
+      }, 1800);
+    } catch (error: any) {
+      console.error('Registration failed', error);
+      setStatus('error');
+      toast.error(error.message || 'Failed to register hardware credentials');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="flex min-h-screen items-center justify-center p-4 bg-[#0A0B0D] text-[#F1F5FA] selection:bg-[#3ED6B8]/20 selection:text-[#3ED6B8]">
+      <div className="relative w-full max-w-md bg-[#131519] border border-[#1C1F25] rounded-2xl p-6 shadow-2xl hud-frame animate-in fade-in duration-300 space-y-5">
+        <div className="hud-frame-tl" />
+        <div className="hud-frame-tr" />
+        <div className="hud-frame-bl" />
+        <div className="hud-frame-br" />
+
+        {/* Header */}
+        <div className="text-center space-y-1.5">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#173F38]/60 border border-[#3ED6B8]/40 text-[#3ED6B8] font-mono text-[9px] uppercase tracking-widest">
+            <Shield size={12} className="animate-pulse" />
+            HARDWARE BINDING
+          </div>
+          <h1 className="text-2xl font-black text-white">Register Device Passkey</h1>
+          <p className="text-xs text-zinc-400">
+            Bind your physical device biometric sensor for attendance verification
+          </p>
         </div>
-    );
+
+        {/* Security Notice */}
+        <div className="bg-[#191C22] border border-[#1C1F25] p-4 rounded-xl text-xs space-y-2">
+          <div className="flex items-center gap-2 text-[#3ED6B8] font-bold">
+            <Fingerprint size={16} />
+            <span>FIDO2 / WebAuthn Sensor</span>
+          </div>
+          <p className="text-zinc-400 leading-relaxed text-[11px]">
+            Please ensure you are on the primary hardware device you will use for classroom check-ins. Your private cryptographic key remains stored inside your device's Secure Enclave.
+          </p>
+        </div>
+
+        {/* Action Buttons */}
+        <div className="space-y-2 pt-2">
+          <Button
+            onClick={handleRegister}
+            disabled={loading || status === 'success'}
+            className="w-full h-12 bg-[#5B6EF5] hover:bg-[#5B6EF5]/90 text-white font-bold rounded-xl text-xs shadow-[0_0_20px_rgba(91,110,245,0.35)] transition-all active:scale-[0.98]"
+          >
+            {loading ? (
+              <span className="flex items-center gap-2">
+                <RefreshCw size={15} className="animate-spin" />
+                Prompting Sensor...
+              </span>
+            ) : status === 'success' ? (
+              <span className="flex items-center gap-2 text-[#3ED6B8]">
+                <CheckCircle2 size={16} />
+                Device Bound Successfully!
+              </span>
+            ) : (
+              <span className="flex items-center gap-2">
+                <Fingerprint size={16} />
+                Touch to Register Biometrics
+              </span>
+            )}
+          </Button>
+
+          <Button
+            variant="ghost"
+            onClick={() => router.back()}
+            className="w-full text-xs text-zinc-400 hover:text-white font-mono"
+          >
+            ← Return to Profile
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
 }

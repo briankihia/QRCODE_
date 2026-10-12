@@ -12,26 +12,15 @@ export function normalizeApiUrl(raw?: string | null): string {
 }
 
 export function getApiBaseUrl(): string {
-  if (typeof window !== 'undefined') {
-    const stored = localStorage.getItem('admin_api_base_url');
-    if (stored) return normalizeApiUrl(stored);
-  }
   const envUrl = (import.meta as any).env?.VITE_API_BASE_URL || (import.meta as any).env?.VITE_BACKEND_URL;
   if (envUrl) {
     return normalizeApiUrl(envUrl);
   }
-  return 'http://localhost:8000/api';
-}
-
-export function setApiBaseUrl(url: string): void {
-  if (typeof window !== 'undefined') {
-    const normalized = normalizeApiUrl(url);
-    if (normalized) {
-      localStorage.setItem('admin_api_base_url', normalized);
-    } else {
-      localStorage.removeItem('admin_api_base_url');
-    }
+  // Automatically use live Railway backend when hosted on cloud domain (e.g. Vercel)
+  if (typeof window !== 'undefined' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+    return 'https://qrcodeattendance-production-bd24.up.railway.app/api';
   }
+  return 'http://localhost:8000/api';
 }
 
 export const API_BASE_URL = getApiBaseUrl();

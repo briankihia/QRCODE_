@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { ShieldCheck, Lock, User, AlertCircle, ArrowRight, Building2, Globe, Settings2, CheckCircle2 } from 'lucide-react';
-import { AdminUser, getApiBaseUrl, setApiBaseUrl } from '../lib/api';
+import React, { useState } from 'react';
+import { ShieldCheck, Lock, User, AlertCircle, ArrowRight, Building2 } from 'lucide-react';
+import { AdminUser, getApiBaseUrl } from '../lib/api';
 
 interface LoginProps {
   onLoginSuccess: (user: AdminUser) => void;
@@ -13,40 +13,13 @@ export default function Login({ onLoginSuccess }: LoginProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Server URL configuration
-  const [serverUrl, setServerUrl] = useState<string>(() => {
-    return getApiBaseUrl().replace(/\/api\/?$/, '');
-  });
-  const [showServerConfig, setShowServerConfig] = useState(false);
-  const [isHosted, setIsHosted] = useState(false);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const isRemote = window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1';
-      setIsHosted(isRemote);
-      const current = getApiBaseUrl();
-      if (isRemote && current.includes('localhost')) {
-        setShowServerConfig(true);
-      }
-    }
-  }, []);
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(null);
 
     try {
-      // Save custom server URL if configured
-      if (serverUrl.trim()) {
-        setApiBaseUrl(serverUrl.trim());
-      }
       const base = getApiBaseUrl();
-
-      if (isHosted && base.includes('localhost') && !serverUrl.trim()) {
-        setShowServerConfig(true);
-        throw new Error('This admin console is hosted online and cannot reach localhost:8000. Please enter your Railway backend URL below (e.g. https://your-backend.up.railway.app).');
-      }
 
       const res = await fetch(`${base}/auth/login/`, {
         method: 'POST',
@@ -104,8 +77,7 @@ export default function Login({ onLoginSuccess }: LoginProps) {
     } catch (err: any) {
       const isNetworkFail = err.name === 'TypeError' || err.message?.includes('Failed to fetch') || err.message?.includes('NetworkError');
       if (isNetworkFail) {
-        setShowServerConfig(true);
-        setError(`Cannot reach backend at "${getApiBaseUrl()}". Make sure your Railway backend URL is set below, the Railway service is deployed/running, and CORS is allowed.`);
+        setError('Unable to connect to the attendance service. Please check your internet connection or try again shortly.');
       } else {
         setError(err.message || 'Login failed');
       }
@@ -185,58 +157,6 @@ export default function Login({ onLoginSuccess }: LoginProps) {
             </div>
           </div>
 
-          {/* Backend API Server Configuration */}
-          <div className="pt-1">
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-semibold text-slate-300 uppercase tracking-wide flex items-center gap-1.5">
-                <Globe className="h-3.5 w-3.5 text-indigo-400" />
-                Backend Server
-              </label>
-              <button
-                type="button"
-                onClick={() => setShowServerConfig(!showServerConfig)}
-                className="text-[11px] text-indigo-400 hover:text-indigo-300 font-medium cursor-pointer transition-colors"
-              >
-                {showServerConfig ? 'Hide Config' : 'Change Server'}
-              </button>
-            </div>
-
-            {showServerConfig ? (
-              <div className="p-3 bg-slate-950/80 border border-slate-800 rounded-xl space-y-2">
-                <input
-                  type="text"
-                  value={serverUrl}
-                  onChange={(e) => {
-                    setServerUrl(e.target.value);
-                    setApiBaseUrl(e.target.value);
-                  }}
-                  placeholder="https://your-backend.up.railway.app"
-                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500 font-mono"
-                />
-                <div className="flex items-center justify-between text-[10px] text-slate-400">
-                  <span className="truncate max-w-[240px]">
-                    Active: <code className="text-indigo-300 font-mono">{getApiBaseUrl()}</code>
-                  </span>
-                  {serverUrl && !serverUrl.includes('localhost') && (
-                    <span className="text-emerald-400 flex items-center gap-1 shrink-0">
-                      <CheckCircle2 className="h-3 w-3" /> Hosted
-                    </span>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div 
-                onClick={() => setShowServerConfig(true)}
-                className="text-xs text-slate-400 bg-slate-950/60 border border-slate-800/80 rounded-xl px-3.5 py-2 flex items-center justify-between cursor-pointer hover:border-slate-700 transition-colors"
-              >
-                <span className="truncate max-w-[280px] font-mono text-[11px] text-slate-300">
-                  {getApiBaseUrl()}
-                </span>
-                <Settings2 className="h-3.5 w-3.5 text-slate-500 hover:text-slate-300 shrink-0" />
-              </div>
-            )}
-          </div>
-
           <button
             type="submit"
             disabled={loading}
@@ -256,4 +176,5 @@ export default function Login({ onLoginSuccess }: LoginProps) {
     </div>
   );
 }
+
 

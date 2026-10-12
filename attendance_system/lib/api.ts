@@ -1,12 +1,19 @@
 const DEFAULT_API_URL = 'http://localhost:8000';
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL;
+
+export function getApiBaseUrl(): string {
+  if (typeof window !== 'undefined') {
+    const custom = localStorage.getItem('api_base_url');
+    if (custom) return custom.replace(/\/+$/, '');
+  }
+  return (process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL).replace(/\/+$/, '');
+}
 
 interface RequestOptions extends RequestInit {
   token?: string;
 }
 
 export function getSocketUrl(endpoint: string): string {
-  const baseUrl = process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL;
+  const baseUrl = getApiBaseUrl();
   const protocol = baseUrl.startsWith('https') ? 'wss' : 'ws';
   const host = baseUrl.replace(/^https?:\/\//, '');
   return `${protocol}://${host}${endpoint}`;
@@ -31,7 +38,8 @@ export async function apiRequest<T>(endpoint: string, options: RequestOptions = 
     ...customConfig,
   };
 
-  const url = `${BASE_URL}${endpoint}`;
+  const baseUrl = getApiBaseUrl();
+  const url = `${baseUrl}${endpoint}`;
   console.log(`[API] Requesting: ${url}`, config);
 
   try {
@@ -44,7 +52,7 @@ export async function apiRequest<T>(endpoint: string, options: RequestOptions = 
       if (storedRefresh && endpoint !== endpoints.refresh && endpoint !== endpoints.login) {
         console.log('[API] 401 Unauthorized. Attempting automatic JWT token refresh...');
         try {
-          const refreshRes = await fetch(`${BASE_URL}${endpoints.refresh}`, {
+          const refreshRes = await fetch(`${baseUrl}${endpoints.refresh}`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',

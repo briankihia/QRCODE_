@@ -50,3 +50,11 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+
+# Android Gradle
+**/.gradle/
+**/build/
+**/local.properties
+*.apk
+**/*.apk
+

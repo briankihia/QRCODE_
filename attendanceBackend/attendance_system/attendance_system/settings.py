@@ -31,9 +31,47 @@ SECRET_KEY = os.getenv('SECRET_KEY')
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv('DEBUG', 'False') == 'True'
 
-ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', '').split(',')
+raw_hosts = os.getenv('ALLOWED_HOSTS', '*')
+if raw_hosts:
+    parsed_hosts = []
+    for h in raw_hosts.split(','):
+        clean = h.strip()
+        if not clean:
+            continue
+        if clean == '*':
+            parsed_hosts.append('*')
+        elif clean.startswith('*.'):
+            parsed_hosts.append(clean[1:])  # converts *.railway.app -> .railway.app
+        else:
+            parsed_hosts.append(clean)
+    ALLOWED_HOSTS = parsed_hosts or ['*']
+else:
+    ALLOWED_HOSTS = ['*']
 
-CSRF_TRUSTED_ORIGINS = os.getenv('CSRF_TRUSTED_ORIGINS', '').split(',')
+if not ALLOWED_HOSTS or '*' in ALLOWED_HOSTS:
+    ALLOWED_HOSTS = ['*']
+else:
+    for default_host in ['.railway.app', '.up.railway.app', 'localhost', '127.0.0.1']:
+        if default_host not in ALLOWED_HOSTS:
+            ALLOWED_HOSTS.append(default_host)
+
+raw_csrf = os.getenv('CSRF_TRUSTED_ORIGINS', '')
+if raw_csrf:
+    CSRF_TRUSTED_ORIGINS = [o.strip() for o in raw_csrf.split(',') if o.strip()]
+else:
+    CSRF_TRUSTED_ORIGINS = []
+
+for default_csrf in [
+    'https://*.railway.app',
+    'https://*.up.railway.app',
+    'https://*.vercel.app',
+    'https://qrcode-attendance-five.vercel.app',
+    'http://localhost:3000',
+    'http://localhost:3001',
+    'http://localhost:8000',
+]:
+    if default_csrf not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(default_csrf)
 
 
 # Application definition
@@ -54,10 +92,10 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
-    'corsheaders.middleware.CorsMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
@@ -89,12 +127,18 @@ ASGI_APPLICATION = 'attendance_system.asgi.application'
 
 DATABASE_URL = os.environ.get('DATABASE_URL')
 if DATABASE_URL and (DATABASE_URL.startswith('postgres://') or DATABASE_URL.startswith('postgresql://')):
-    # Default to False on Railway internal network, configurable via DB_SSL_REQUIRE
-    ssl_req = os.getenv('DB_SSL_REQUIRE', 'False') == 'True'
+    is_remote_db = any(k in DATABASE_URL for k in ('supabase.com', 'pooler', 'sslmode=require', 'neon.tech', 'cockroachlabs.cloud'))
+    ssl_env = os.getenv('DB_SSL_REQUIRE')
+    if ssl_env is not None:
+        ssl_req = ssl_env.lower() in ('true', '1', 'yes')
+    else:
+        ssl_req = True if is_remote_db else False
+
+    conn_max = 0 if ('pooler' in DATABASE_URL or ':6543' in DATABASE_URL) else 600
     DATABASES = {
         'default': dj_database_url.config(
             default=DATABASE_URL,
-            conn_max_age=600,
+            conn_max_age=conn_max,
             ssl_require=ssl_req
         )
     }
@@ -144,7 +188,7 @@ USE_TZ = True
 STATIC_URL = 'static/'
 if not DEBUG:
     STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
-    STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+    STATICFILES_STORAGE = 'whitenoise.storage.CompressedStaticFilesStorage'
 else:
     STATIC_ROOT = os.path.join(BASE_DIR, 'static')
 
@@ -189,6 +233,13 @@ from corsheaders.defaults import default_headers
 
 CORS_ALLOW_ALL_ORIGINS = True
 CORS_ALLOW_CREDENTIALS = True
+CORS_ORIGIN_ALLOW_ALL = True
+
+CORS_ALLOWED_ORIGIN_REGEXES = [
+    r"^https://.*\.vercel\.app$",
+    r"^https://.*\.railway\.app$",
+    r"^https://.*\.up\.railway\.app$",
+]
 
 CORS_ALLOW_HEADERS = list(default_headers) + [
     "ngrok-skip-browser-warning",
@@ -196,14 +247,7 @@ CORS_ALLOW_HEADERS = list(default_headers) + [
     "x-tenant-id",
 ]
 
-# Render / Production Session Settings
-SESSION_COOKIE_SAMESITE = 'None'
-SESSION_COOKIE_SECURE = True
-CSRF_COOKIE_SAMESITE = 'None'
-CSRF_COOKIE_SECURE = True
-SESSION_SAVE_EVERY_REQUEST = True
-
-# Render / Production Session Settings
+# Render / Railway / Production Session Settings
 SESSION_COOKIE_SAMESITE = 'None'
 SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SAMESITE = 'None'

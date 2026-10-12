@@ -42,21 +42,30 @@ class TenantMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        from .models import Tenant
-        tenant_code = request.headers.get('X-Tenant') or request.headers.get('X-Tenant-Id')
-        
-        tenant = None
-        if tenant_code:
-            tenant = Tenant.objects.filter(code__iexact=tenant_code, is_active=True).first()
-            if not tenant:
-                tenant = Tenant.objects.filter(subdomain__iexact=tenant_code, is_active=True).first()
-        else:
-            host = request.get_host().split(':')[0]
-            parts = host.split('.')
-            if len(parts) > 2:
-                subdomain = parts[0]
-                tenant = Tenant.objects.filter(subdomain__iexact=subdomain, is_active=True).first()
+        request.tenant = None
+        try:
+            from .models import Tenant
+            tenant_code = request.headers.get('X-Tenant') or request.headers.get('X-Tenant-Id')
+            
+            if tenant_code:
+                tenant = Tenant.objects.filter(code__iexact=tenant_code, is_active=True).first()
+                if not tenant:
+                    tenant = Tenant.objects.filter(subdomain__iexact=tenant_code, is_active=True).first()
+                request.tenant = tenant
+            else:
+                try:
+                    host = request.get_host().split(':')[0]
+                except Exception:
+                    host = ''
+                parts = host.split('.')
+                if len(parts) > 2:
+                    subdomain = parts[0].lower()
+                    # Skip matching cloud platforms / deployment URLs as tenant subdomains
+                    cloud_domains = ('qrcodeattendance', 'railway', 'up', 'vercel', 'localhost', '127', 'app', 'api', 'admin')
+                    if not any(subdomain.startswith(c) for c in cloud_domains):
+                        request.tenant = Tenant.objects.filter(subdomain__iexact=subdomain, is_active=True).first()
+        except Exception:
+            request.tenant = None
 
-        request.tenant = tenant
         return self.get_response(request)
 

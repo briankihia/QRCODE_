@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
-import StudentView from '@/components/StudentView';
-import LecturerView from '@/components/LecturerView';
+import { useState, useEffect } from 'react';
+import StudentAttendance from '@/components/StudentAttendance';
+import LecturerSession from '@/components/LecturerSession';
 import HistoryView from '@/components/HistoryView';
 import ProfileView from '@/components/ProfileView';
 import Navigation from '@/components/Navigation';
@@ -10,9 +10,7 @@ import { useAuth } from '@/context/AuthContext';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import OnboardingOverlay from '@/components/OnboardingOverlay';
 import AdminView from '@/components/AdminView';
-
 import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
 
 export default function Page() {
   const { user, isLoading } = useAuth();
@@ -26,7 +24,12 @@ export default function Page() {
   }, [user, isLoading, router]);
 
   if (isLoading) {
-    return <div className="flex items-center justify-center min-h-screen bg-zinc-950 text-zinc-400">Loading...</div>;
+    return (
+      <div className="flex flex-col items-center justify-center min-h-screen bg-[#0A0B0D] text-zinc-400 font-mono text-xs space-y-3">
+        <div className="w-8 h-8 rounded-full border-2 border-[#3ED6B8] border-t-transparent animate-spin" />
+        <span className="tracking-widest uppercase">Initializing Telemetry Node...</span>
+      </div>
+    );
   }
 
   if (!user) {
@@ -43,17 +46,19 @@ export default function Page() {
 
   return (
     <ProtectedRoute>
-      <div className="relative min-h-screen bg-gray-50 pb-20">
+      <div className="relative min-h-screen bg-[#0A0B0D] text-[#F1F5FA] pb-24 selection:bg-[#3ED6B8]/20 selection:text-[#3ED6B8]">
         {/* Onboarding Overlay */}
         {user.is_first_login && <OnboardingOverlay />}
 
         {/* Content based on active tab */}
-        {activeTab === 'home' &&
-          (user.role === 'student' ? <StudentView /> : <LecturerView />)}
-        {activeTab === 'history' && <HistoryView userRole={user.role} />}
-        {activeTab === 'profile' && <ProfileView userRole={user.role} />}
+        <main className="w-full">
+          {activeTab === 'home' &&
+            (user.role === 'student' ? <StudentAttendance /> : <LecturerSession />)}
+          {activeTab === 'history' && <HistoryView userRole={user.role} />}
+          {activeTab === 'profile' && <ProfileView userRole={user.role} />}
+        </main>
 
-        {/* Navigation */}
+        {/* Persistent Cybernetic Navigation Bar */}
         <Navigation
           activeTab={activeTab}
           onTabChange={setActiveTab}

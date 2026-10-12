@@ -14,106 +14,58 @@ body {
 
 @layer base {
   :root {
-    --background: 8 17 32;
-    /* Dark Slate-950 */
+    --background: 10 11 13; /* #0A0B0D Deep OLED Black */
     --foreground: 241 245 250;
-    /* Slate-50 */
-    --card: 30 41 59;
-    /* Slate-800 */
+    --card: 19 21 25; /* #131519 Graphite Card */
     --card-foreground: 241 245 250;
-    /* Slate-50 */
-    --popover: 30 41 59;
-    /* Slate-800 */
+    --popover: 19 21 25;
     --popover-foreground: 241 245 250;
-    /* Slate-50 */
-    --primary: 59 130 246;
-    /* Blue-500 */
-    --primary-foreground: 241 245 250;
-    /* Slate-50 */
-    --secondary: 51 65 85;
-    /* Slate-700 */
+    --primary: 91 110 245; /* #5B6EF5 Electric Violet */
+    --primary-foreground: 255 255 255;
+    --secondary: 25 28 34; /* #191C22 Elevated Graphite */
     --secondary-foreground: 241 245 250;
-    /* Slate-50 */
-    --muted: 51 65 85;
-    /* Slate-700 */
-    --muted-foreground: 203 213 225;
-    /* Slate-400 */
-    --accent: 3 102 214;
-    /* Blue-600 */
-    --accent-foreground: 241 245 250;
-    /* Slate-50 */
-    --destructive: 239 68 68;
-    /* Red-500 */
-    --destructive-foreground: 241 245 250;
-    /* Slate-50 */
-    --border: 30 41 59;
-    /* Slate-800 */
-    --input: 30 41 59;
-    /* Slate-800 */
-    --ring: 59 130 246;
-    /* Blue-500 */
-    --chart-1: 59 130 246;
-    /* Blue-500 */
-    --chart-2: 3 102 214;
-    /* Blue-600 */
-    --chart-3: 96 165 250;
-    /* Blue-400 */
-    --chart-4: 191 219 254;
-    /* Blue-100 */
-    --chart-5: 30 41 59;
-    /* Slate-800 */
-    --radius: 0.5rem;
+    --muted: 28 31 37; /* #1C1F25 */
+    --muted-foreground: 148 163 184;
+    --accent: 62 214 184; /* #3ED6B8 Mint / Emerald */
+    --accent-foreground: 10 11 13;
+    --destructive: 229 72 77; /* #E5484D Crimson Red */
+    --destructive-foreground: 255 255 255;
+    --border: 28 31 37;
+    --input: 28 31 37;
+    --ring: 91 110 245;
+    --chart-1: 62 214 184;
+    --chart-2: 91 110 245;
+    --chart-3: 245 165 36;
+    --chart-4: 229 72 77;
+    --chart-5: 148 163 184;
+    --radius: 0.75rem;
   }
 
   .dark {
-    --background: 8 17 32;
-    /* Dark Slate-950 */
+    --background: 10 11 13;
     --foreground: 241 245 250;
-    /* Slate-50 */
-    --card: 30 41 59;
-    /* Slate-800 */
+    --card: 19 21 25;
     --card-foreground: 241 245 250;
-    /* Slate-50 */
-    --popover: 30 41 59;
-    /* Slate-800 */
+    --popover: 19 21 25;
     --popover-foreground: 241 245 250;
-    /* Slate-50 */
-    --primary: 59 130 246;
-    /* Blue-500 */
-    --primary-foreground: 241 245 250;
-    /* Slate-50 */
-    --secondary: 51 65 85;
-    /* Slate-700 */
+    --primary: 91 110 245;
+    --primary-foreground: 255 255 255;
+    --secondary: 25 28 34;
     --secondary-foreground: 241 245 250;
-    /* Slate-50 */
-    --muted: 51 65 85;
-    /* Slate-700 */
-    --muted-foreground: 203 213 225;
-    /* Slate-400 */
-    --accent: 3 102 214;
-    /* Blue-600 */
-    --accent-foreground: 241 245 250;
-    /* Slate-50 */
-    --destructive: 239 68 68;
-    /* Red-500 */
-    --destructive-foreground: 241 245 250;
-    /* Slate-50 */
-    --border: 30 41 59;
-    /* Slate-800 */
-    --input: 30 41 59;
-    /* Slate-800 */
-    --ring: 59 130 246;
-    /* Blue-500 */
-    --chart-1: 59 130 246;
-    /* Blue-500 */
-    --chart-2: 3 102 214;
-    /* Blue-600 */
-    --chart-3: 96 165 250;
-    /* Blue-400 */
-    --chart-4: 191 219 254;
-    /* Blue-100 */
-    --chart-5: 30 41 59;
-    /* Slate-800 */
+    --muted: 28 31 37;
+    --muted-foreground: 148 163 184;
+    --accent: 62 214 184;
+    --accent-foreground: 10 11 13;
+    --destructive: 229 72 77;
+    --destructive-foreground: 255 255 255;
+    --border: 28 31 37;
+    --input: 28 31 37;
+    --ring: 91 110 245;
+    --chart-1: 62 214 184;
+    --chart-2: 91 110 245;
+    --chart-3: 245 165 36;
+    --chart-4: 229 72 77;
+    --chart-5: 148 163 184;
   }
 }
 
@@ -123,46 +75,119 @@ body {
   }
 
   body {
-    @apply bg-background text-foreground;
+    @apply bg-[#0A0B0D] text-slate-100 antialiased selection:bg-[#3ED6B8]/20 selection:text-[#3ED6B8];
+    background-color: #0A0B0D;
+    color: #F1F5FA;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
   html {
     @apply dark;
+    background-color: #0A0B0D;
   }
 }
 
 @layer utilities {
+  /* Tactical Corner Brackets HUD styling */
+  .hud-bracket {
+    position: relative;
+  }
+  .hud-bracket::before,
+  .hud-bracket::after {
+    content: '';
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    pointer-events: none;
+    border-color: rgba(62, 214, 184, 0.4);
+  }
+  .hud-bracket::before {
+    top: -1px;
+    left: -1px;
+    border-top: 2px solid;
+    border-left: 2px solid;
+  }
+  .hud-bracket::after {
+    bottom: -1px;
+    right: -1px;
+    border-bottom: 2px solid;
+    border-right: 2px solid;
+  }
 
-  /* Smooth animations */
-  @keyframes pulse-smooth {
+  /* Full 4-corner tactical HUD frame */
+  .hud-frame {
+    position: relative;
+  }
+  .hud-frame-tl {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 12px;
+    height: 12px;
+    border-top: 2px solid #3ED6B8;
+    border-left: 2px solid #3ED6B8;
+    pointer-events: none;
+  }
+  .hud-frame-tr {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 12px;
+    height: 12px;
+    border-top: 2px solid #3ED6B8;
+    border-right: 2px solid #3ED6B8;
+    pointer-events: none;
+  }
+  .hud-frame-bl {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 12px;
+    height: 12px;
+    border-bottom: 2px solid #3ED6B8;
+    border-left: 2px solid #3ED6B8;
+    pointer-events: none;
+  }
+  .hud-frame-br {
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    width: 12px;
+    height: 12px;
+    border-bottom: 2px solid #3ED6B8;
+    border-right: 2px solid #3ED6B8;
+    pointer-events: none;
+  }
 
-    0%,
-    100% {
-      opacity: 1;
+
+
+  /* Glowing pulses */
+  @keyframes glow-mint {
+    0%, 100% {
+      box-shadow: 0 0 15px rgba(62, 214, 184, 0.25);
     }
-
     50% {
-      opacity: 0.5;
+      box-shadow: 0 0 25px rgba(62, 214, 184, 0.5);
     }
   }
 
-  .animate-pulse-smooth {
-    animation: pulse-smooth 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  .glow-mint {
+    animation: glow-mint 2s ease-in-out infinite;
   }
 
   /* Premium Hairline Custom Scrollbars */
   .custom-scrollbar::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+    width: 4px;
+    height: 4px;
   }
   .custom-scrollbar::-webkit-scrollbar-track {
     background: transparent;
   }
   .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: #D4D4D8;
+    background: #1C1F25;
     border-radius: 9999px;
   }
   .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: #A1A1AA;
+    background: #3ED6B8;
   }
 }

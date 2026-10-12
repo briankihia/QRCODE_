@@ -1,19 +1,40 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { CalendarDays, Clock, MapPin, Users, ChevronRight, ArrowLeft, Download, CheckCircle2, XCircle } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import {
+  CalendarDays,
+  Clock,
+  MapPin,
+  Users,
+  ChevronRight,
+  ArrowLeft,
+  Download,
+  CheckCircle2,
+  XCircle,
+  Radio,
+  FileText,
+  ShieldCheck,
+  RefreshCw,
+  Search,
+  Fingerprint,
+  Camera,
+} from 'lucide-react';
 import { apiRequest, endpoints } from '@/lib/api';
 import { Button } from '@/components/ui/button';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
 
-// Types matches backend serializers
+// Types
 interface AttendanceRecord {
   id: number;
   student: number;
   student_username: string;
+  first_name?: string;
+  last_name?: string;
   lecturer_scanned: boolean;
   biometric_verified: boolean;
+  verification_method?: string;
+  total_duration?: number;
   timestamp: string;
 }
 
@@ -25,7 +46,6 @@ interface LectureSession {
   start_time: string;
   end_time?: string;
   is_active: boolean;
-  // Computed on frontend or if backend adds it later
   student_count?: number;
 }
 
@@ -33,39 +53,96 @@ interface LectureSessionDetail extends LectureSession {
   attendance_records: AttendanceRecord[];
 }
 
-export default function HistoryView({ userRole }: { userRole: 'student' | 'lecturer' }) {
-  // If student, we might want a different view, but for now assuming Lecturer focus as per prompt.
-  // The prompt specifically asked for "Lecturer Dashboard" refactor.
+interface StudentAnalytics {
+  overall_attendance_rate: number;
+  total_attended: number;
+  total_sessions: number;
+  unit_stats: Array<{
+    unit_id: number;
+    code: string;
+    name: string;
+    year: number;
+    sessions_held: number;
+    sessions_attended: number;
+    attendance_percentage: number;
+  }>;
+  recent_history: Array<{
+    course_code: string;
+    course_name?: string;
+    lecturer_name?: string;
+    venue?: string;
+    timestamp: string;
+    biometric_verified: boolean;
+    verification_method?: string;
+  }>;
+}
 
+export default function HistoryView({
+  userRole,
+}: {
+  userRole: 'student' | 'lecturer' | 'admin';
+}) {
+  // Common State
+  const [loading, setLoading] = useState<boolean>(true);
+
+  // Student State
+  const [studentAnalytics, setStudentAnalytics] = useState<StudentAnalytics | null>(null);
+  const [filterStudentStatus, setFilterStudentStatus] = useState<'all' | 'present' | 'pending'>('all');
+
+  // Lecturer State
   const [sessions, setSessions] = useState<LectureSession[]>([]);
   const [selectedSession, setSelectedSession] = useState<LectureSessionDetail | null>(null);
-  const [loading, setLoading] = useState(false);
   const [view, setView] = useState<'list' | 'detail'>('list');
+  const [isExportingPDF, setIsExportingPDF] = useState<boolean>(false);
+  const [lecturerSearch, setLecturerSearch] = useState<string>('');
 
-  // Fetch Session List
+  // 1. Fetch Student History
+  useEffect(() => {
+    if (userRole === 'student') {
+      const fetchStudentHistory = async () => {
+        setLoading(true);
+        try {
+          const data = await apiRequest<StudentAnalytics>(
+            endpoints.studentAnalytics
+          );
+          setStudentAnalytics(data);
+        } catch (error) {
+          console.warn('Failed to load student analytics:', error);
+        } finally {
+          setLoading(false);
+        }
+      };
+      fetchStudentHistory();
+    }
+  }, [userRole]);
+
+  // 2. Fetch Lecturer Sessions
   useEffect(() => {
     if (userRole === 'lecturer' && view === 'list') {
-      fetchSessions();
+      const fetchLecturerSessions = async () => {
+        setLoading(true);
+        try {
+          const data = await apiRequest<LectureSession[]>(
+            endpoints.lecturerSessions
+          );
+          setSessions(data);
+        } catch (error) {
+          console.warn('Failed to fetch lecturer sessions:', error);
+        } finally {
+          setLoading(false);
+        }
+      };
+      fetchLecturerSessions();
     }
   }, [userRole, view]);
 
-  const fetchSessions = async () => {
-    setLoading(true);
-    try {
-      // NOTE: Backend endpoint /api/lecturer/sessions/
-      const data = await apiRequest<LectureSession[]>(endpoints.lecturerSessions);
-      setSessions(data);
-    } catch (error) {
-      console.error("Failed to fetch sessions", error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
+  // Click on a session in Lecturer list
   const handleSessionClick = async (sessionId: number) => {
     setLoading(true);
     try {
-      const data = await apiRequest<LectureSessionDetail>(endpoints.lecturerSessionDetails(sessionId));
+      const data = await apiRequest<LectureSessionDetail>(
+        endpoints.lecturerSessionDetails(sessionId)
+      );
       setSelectedSession(data);
       setView('detail');
     } catch (error: any) {
@@ -75,126 +152,408 @@ export default function HistoryView({ userRole }: { userRole: 'student' | 'lectu
     }
   };
 
-  const handleBack = () => {
-    setSelectedSession(null);
-    setView('list');
-  };
-
-  const handleDownloadPDF = () => {
-    toast.info("PDF Download feature coming soon!");
-  };
-
+  // End an active session from history list
   const handleEndSession = async (sessionId: number) => {
     try {
       setLoading(true);
       await apiRequest(endpoints.endSession, {
         method: 'POST',
-        body: JSON.stringify({ session_id: sessionId })
+        body: JSON.stringify({ session_id: sessionId }),
       });
-      toast.info('Session ended successfully');
-      
-      // Update selectedSession and local list so it reflects immediately
-      setSelectedSession(prev => prev ? { ...prev, is_active: false } : null);
-      setSessions(prev => prev.map(s => s.id === sessionId ? { ...s, is_active: false } : s));
+      toast.success('Session concluded successfully.');
+      setSelectedSession((prev) =>
+        prev ? { ...prev, is_active: false } : null
+      );
+      setSessions((prev) =>
+        prev.map((s) => (s.id === sessionId ? { ...s, is_active: false } : s))
+      );
     } catch (e) {
-      console.error(e);
-      toast.error('Failed to end session.');
+      toast.error('Failed to conclude session');
     } finally {
       setLoading(false);
     }
   };
 
-  if (view === 'detail' && selectedSession) {
+  // Export PDF from Detail View
+  const handleExportPDF = async (sessionId: number) => {
+    try {
+      setIsExportingPDF(true);
+      const token =
+        typeof window !== 'undefined' ? localStorage.getItem('auth_token') : '';
+      const res = await fetch(
+        `http://localhost:8000${endpoints.exportPDF(sessionId)}`,
+        {
+          headers: {
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+        }
+      );
+
+      if (!res.ok) {
+        throw new Error('Failed to generate PDF');
+      }
+
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Attendance_Audit_Report_${selectedSession?.course_code || 'Session'}_${sessionId}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      toast.success('Official Attendance PDF audit report downloaded!');
+    } catch (error: any) {
+      toast.error(error.message || 'Error exporting PDF');
+    } finally {
+      setIsExportingPDF(false);
+    }
+  };
+
+  // ==========================================
+  // STUDENT VIEW: Verified Timeline
+  // ==========================================
+  if (userRole === 'student') {
+    const records = studentAnalytics?.recent_history || [];
+    const filteredRecords = records.filter((r) => {
+      if (filterStudentStatus === 'present') return r.biometric_verified;
+      if (filterStudentStatus === 'pending') return !r.biometric_verified;
+      return true;
+    });
+
     return (
-      <div className="min-h-screen bg-background text-foreground p-4 pb-24">
+      <div className="w-full max-w-md mx-auto px-4 py-6 space-y-5 animate-in fade-in duration-300">
         {/* Header */}
-        <div className="mb-6">
-          <Button variant="ghost" className="pl-0 hover:bg-transparent hover:text-primary mb-2" onClick={handleBack}>
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            Back to History
-          </Button>
-          <div className="flex justify-between items-start">
-            <div>
-              <h1 className="text-2xl font-bold">{selectedSession.course_code}</h1>
-              <p className="text-muted-foreground text-sm">{selectedSession.course_name || 'No Course Name'}</p>
-            </div>
-            <div className="flex gap-2">
-              {selectedSession.is_active && (
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onClick={() => handleEndSession(selectedSession.id)}
-                  className="bg-red-600 hover:bg-red-700 text-white"
-                >
-                  End Session
-                </Button>
-              )}
-              <Button variant="outline" size="sm" onClick={handleDownloadPDF}>
-                <Download className="mr-2 h-4 w-4" />
-                Export PDF
-              </Button>
-            </div>
+        <div className="border-b border-[#1C1F25] pb-3">
+          <div className="flex items-center gap-1.5 font-mono text-[9px] text-[#3ED6B8] uppercase tracking-widest font-black">
+            <span>VERIFIED TIMELINE</span>
+            <span className="w-1.5 h-1.5 rounded-full bg-[#3ED6B8]" />
           </div>
+          <h1 className="text-xl font-black text-white tracking-tight">
+            Attendance History
+          </h1>
+          <p className="text-xs text-zinc-400">
+            Cryptographic ledger of your academic presence records
+          </p>
         </div>
 
-        {/* Session Info Card */}
-        <div className="bg-card rounded-xl p-4 border border-border mb-6 grid grid-cols-2 gap-4">
-          <div>
-            <p className="text-xs text-muted-foreground uppercase">Date & Time</p>
-            <p className="font-medium text-sm flex items-center gap-2 mt-1">
-              <CalendarDays size={14} />
-              {new Date(selectedSession.start_time).toLocaleDateString()}
-            </p>
-            <p className="font-medium text-sm flex items-center gap-2 mt-1 pl-6 text-muted-foreground">
-              <Clock size={14} />
-              {new Date(selectedSession.start_time).toLocaleTimeString()}
-            </p>
-          </div>
-          <div>
-            <p className="text-xs text-muted-foreground uppercase">Venue</p>
-            <p className="font-medium text-sm flex items-center gap-2 mt-1">
-              <MapPin size={14} />
-              {selectedSession.venue}
-            </p>
-          </div>
-        </div>
+        {/* Overall KPI Compliance Banner */}
+        {studentAnalytics && (
+          <div className="relative bg-[#131519] border border-[#1C1F25] rounded-2xl p-4 shadow-xl hud-frame">
+            <div className="hud-frame-tl" />
+            <div className="hud-frame-tr" />
+            <div className="hud-frame-bl" />
+            <div className="hud-frame-br" />
 
-        {/* Attendance List */}
-        <div>
-          <h2 className="font-bold mb-4 flex items-center justify-between">
-            <span>Attendance Records</span>
-            <span className="text-xs bg-muted px-2 py-1 rounded-full text-muted-foreground">
-              Total: {selectedSession.attendance_records.length}
-            </span>
-          </h2>
-
-          <div className="space-y-2">
-            {selectedSession.attendance_records.length === 0 ? (
-              <div className="text-center py-8 text-muted-foreground border border-dashed rounded-xl">
-                No records found for this session.
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="font-mono text-[9px] uppercase tracking-wider text-zinc-500 font-bold">
+                  OVERALL COMPLIANCE RATE
+                </span>
+                <div className="flex items-baseline gap-2 mt-0.5">
+                  <span className="text-3xl font-black text-[#3ED6B8]">
+                    {studentAnalytics.overall_attendance_rate}%
+                  </span>
+                  <span className="text-xs font-mono text-zinc-400">
+                    ({studentAnalytics.total_attended} /{' '}
+                    {studentAnalytics.total_sessions} Classes)
+                  </span>
+                </div>
               </div>
-            ) : (
-              selectedSession.attendance_records.map((record) => (
-                <div key={record.id} className="bg-card p-3 rounded-lg border border-border flex items-center justify-between">
+
+              <div className="w-12 h-12 rounded-xl bg-[#173F38] border border-[#3ED6B8]/30 flex items-center justify-center text-[#3ED6B8]">
+                <ShieldCheck size={24} />
+              </div>
+            </div>
+
+            {/* Linear Progress */}
+            <div className="w-full h-1.5 bg-[#0A0B0D] rounded-full overflow-hidden mt-3 border border-white/5">
+              <div
+                className="h-full bg-gradient-to-r from-[#5B6EF5] to-[#3ED6B8] rounded-full transition-all duration-1000"
+                style={{
+                  width: `${studentAnalytics.overall_attendance_rate}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Filter Pills */}
+        <div className="flex gap-1.5 bg-[#131519] p-1 rounded-xl border border-[#1C1F25]">
+          {(
+            [
+              { id: 'all', label: `All (${records.length})` },
+              {
+                id: 'present',
+                label: `Present (${records.filter((r) => r.biometric_verified).length})`,
+              },
+              {
+                id: 'pending',
+                label: `Pending Bio (${records.filter((r) => !r.biometric_verified).length})`,
+              },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setFilterStudentStatus(tab.id)}
+              className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all ${
+                filterStudentStatus === tab.id
+                  ? 'bg-[#191C22] text-[#3ED6B8] border border-[#3ED6B8]/30 shadow-sm'
+                  : 'text-zinc-500 hover:text-zinc-300'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Timeline Cards Feed */}
+        {loading ? (
+          <div className="text-center py-12 font-mono text-xs text-zinc-500 animate-pulse">
+            Querying student presence ledger...
+          </div>
+        ) : filteredRecords.length === 0 ? (
+          <div className="bg-[#131519] border border-[#1C1F25] rounded-2xl p-8 text-center space-y-2">
+            <Clock size={28} className="mx-auto text-zinc-600" />
+            <p className="text-xs text-zinc-400 font-mono">
+              No attendance records recorded yet.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {filteredRecords.map((item, idx) => (
+              <div
+                key={idx}
+                className="bg-[#131519] border border-[#1C1F25] hover:border-white/20 rounded-xl p-4 transition-all shadow-sm space-y-2.5"
+              >
+                <div className="flex items-start justify-between">
                   <div>
-                    <p className="font-medium">{record.student_username}</p>
-                    <p className="text-xs text-muted-foreground">
-                      Scanned: {new Date(record.timestamp).toLocaleTimeString()}
+                    <h3 className="font-bold text-sm text-white tracking-tight">
+                      {item.course_code}
+                    </h3>
+                    <p className="text-xs text-zinc-400">
+                      {item.course_name || 'Classroom Lecture'}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    {record.biometric_verified ? (
-                      <span className="flex items-center gap-1 text-xs font-medium text-emerald-500 bg-emerald-500/10 px-2 py-1 rounded-full border border-emerald-500/20">
-                        <CheckCircle2 size={12} />
-                        Present
-                      </span>
-                    ) : (
-                      <span className="flex items-center gap-1 text-xs font-medium text-yellow-500 bg-yellow-500/10 px-2 py-1 rounded-full border border-yellow-500/20">
-                        <Clock size={12} />
-                        Pending Bio
-                      </span>
-                    )}
+
+                  {/* Status Pill */}
+                  <span
+                    className={`font-mono text-[9px] font-bold px-2.5 py-1 rounded-md border ${
+                      item.biometric_verified
+                        ? 'bg-[#173F38] text-[#3ED6B8] border-[#3ED6B8]/40'
+                        : 'bg-[#3D2E0B] text-[#F5A524] border-[#F5A524]/40'
+                    }`}
+                  >
+                    {item.biometric_verified ? 'PRESENT' : 'PENDING BIO'}
+                  </span>
+                </div>
+
+                {/* Info Grid */}
+                <div className="grid grid-cols-2 gap-2 text-[11px] text-zinc-400 font-mono pt-1 border-t border-[#1C1F25]">
+                  <div className="flex items-center gap-1.5">
+                    <CalendarDays size={12} className="text-[#3ED6B8]" />
+                    <span>
+                      {new Date(item.timestamp).toLocaleDateString()}
+                    </span>
                   </div>
+                  <div className="flex items-center gap-1.5">
+                    <Clock size={12} className="text-[#3ED6B8]" />
+                    <span>
+                      {new Date(item.timestamp).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <MapPin size={12} className="text-zinc-500" />
+                    <span>{item.venue || 'Classroom Zone'}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {item.verification_method === 'FACE' ? (
+                      <Camera size={12} className="text-[#5B6EF5]" />
+                    ) : (
+                      <Fingerprint size={12} className="text-[#5B6EF5]" />
+                    )}
+                    <span className="uppercase text-[#5B6EF5] font-bold">
+                      {item.verification_method || 'DYNAMIC QR'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ==========================================
+  // LECTURER VIEW: DETAIL VIEW (Drill Down)
+  // ==========================================
+  if (view === 'detail' && selectedSession) {
+    const presentCount = selectedSession.attendance_records.filter(
+      (r) => r.biometric_verified
+    ).length;
+    const pendingCount = selectedSession.attendance_records.filter(
+      (r) => !r.biometric_verified
+    ).length;
+
+    return (
+      <div className="w-full max-w-lg mx-auto px-4 py-6 space-y-5 animate-in fade-in duration-300">
+        {/* Back and Action Bar */}
+        <div className="flex items-center justify-between border-b border-[#1C1F25] pb-3">
+          <button
+            onClick={() => {
+              setSelectedSession(null);
+              setView('list');
+            }}
+            className="flex items-center gap-1.5 text-xs font-mono text-zinc-400 hover:text-white transition-colors"
+          >
+            <ArrowLeft size={14} />
+            Back to Sessions
+          </button>
+
+          <div className="flex items-center gap-2">
+            {selectedSession.is_active && (
+              <Button
+                size="sm"
+                onClick={() => handleEndSession(selectedSession.id)}
+                className="h-8 px-3 bg-[#481619] hover:bg-[#E5484D] text-[#E5484D] hover:text-white border border-[#E5484D]/40 rounded-lg text-xs font-bold"
+              >
+                End Session
+              </Button>
+            )}
+
+            <Button
+              size="sm"
+              onClick={() => handleExportPDF(selectedSession.id)}
+              disabled={isExportingPDF}
+              className="h-8 px-3 bg-[#191C22] hover:bg-[#1C1F25] text-zinc-200 border border-white/10 rounded-lg text-xs flex items-center gap-1.5"
+            >
+              <Download size={13} className="text-[#3ED6B8]" />
+              {isExportingPDF ? 'Exporting...' : 'Export PDF'}
+            </Button>
+          </div>
+        </div>
+
+        {/* Session Card Overview */}
+        <div className="bg-[#131519] border border-[#1C1F25] rounded-2xl p-5 shadow-xl space-y-3">
+          <div className="flex items-start justify-between">
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg font-black text-white">
+                  {selectedSession.course_code}
+                </h1>
+                <span className="font-mono text-[10px] text-zinc-400 bg-[#0A0B0D] px-2 py-0.5 rounded border border-[#1C1F25]">
+                  #{selectedSession.id}
+                </span>
+              </div>
+              <p className="text-xs text-zinc-400">
+                {selectedSession.course_name || 'Academic Lecture Session'}
+              </p>
+            </div>
+
+            {selectedSession.is_active ? (
+              <span className="font-mono text-[9px] font-bold text-[#3ED6B8] bg-[#173F38] px-2.5 py-1 rounded-md border border-[#3ED6B8]/40 animate-pulse flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#3ED6B8]" />
+                LIVE
+              </span>
+            ) : (
+              <span className="font-mono text-[9px] text-zinc-400 bg-[#191C22] px-2 py-1 rounded-md border border-[#1C1F25]">
+                ENDED
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#1C1F25] text-xs font-mono text-zinc-400">
+            <div className="flex items-center gap-1.5">
+              <CalendarDays size={13} className="text-[#3ED6B8]" />
+              <span>
+                {new Date(selectedSession.start_time).toLocaleDateString()}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <MapPin size={13} className="text-[#3ED6B8]" />
+              <span>{selectedSession.venue}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Attendance Breakdown Pills */}
+        <div className="grid grid-cols-2 gap-3">
+          <div className="bg-[#131519] p-3 rounded-xl border border-[#1C1F25] flex items-center justify-between">
+            <div>
+              <span className="font-mono text-[9px] uppercase tracking-wider text-zinc-500 font-bold">
+                PRESENT ATTENDEES
+              </span>
+              <p className="text-xl font-black text-[#3ED6B8] mt-0.5">
+                {presentCount}
+              </p>
+            </div>
+            <CheckCircle2 size={20} className="text-[#3ED6B8]/60" />
+          </div>
+
+          <div className="bg-[#131519] p-3 rounded-xl border border-[#1C1F25] flex items-center justify-between">
+            <div>
+              <span className="font-mono text-[9px] uppercase tracking-wider text-zinc-500 font-bold">
+                PENDING BIO
+              </span>
+              <p className="text-xl font-black text-[#F5A524] mt-0.5">
+                {pendingCount}
+              </p>
+            </div>
+            <Clock size={20} className="text-[#F5A524]/60" />
+          </div>
+        </div>
+
+        {/* Complete Student Attendance List */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between font-mono text-xs">
+            <span className="text-zinc-400 font-bold uppercase">
+              Roster Audit Ledger
+            </span>
+            <span className="text-zinc-500 text-[10px]">
+              {selectedSession.attendance_records.length} Check-ins
+            </span>
+          </div>
+
+          <div className="bg-[#131519] border border-[#1C1F25] rounded-xl overflow-hidden divide-y divide-[#1C1F25]">
+            {selectedSession.attendance_records.length === 0 ? (
+              <p className="text-xs text-zinc-500 text-center py-8 font-mono">
+                No attendance records logged for this session.
+              </p>
+            ) : (
+              selectedSession.attendance_records.map((rec) => (
+                <div
+                  key={rec.id}
+                  className="p-3 flex items-center justify-between hover:bg-[#191C22] transition-colors"
+                >
+                  <div>
+                    <p className="text-xs font-bold text-white">
+                      {rec.first_name && rec.last_name
+                        ? `${rec.first_name} ${rec.last_name}`
+                        : rec.student_username}
+                    </p>
+                    <p className="font-mono text-[9px] text-zinc-500 mt-0.5">
+                      Check-in:{' '}
+                      {new Date(rec.timestamp).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                      {rec.verification_method && ` • ${rec.verification_method}`}
+                    </p>
+                  </div>
+
+                  <span
+                    className={`font-mono text-[9px] font-bold px-2 py-0.5 rounded border ${
+                      rec.biometric_verified
+                        ? 'bg-[#173F38] text-[#3ED6B8] border-[#3ED6B8]/40'
+                        : 'bg-[#3D2E0B] text-[#F5A524] border-[#F5A524]/40'
+                    }`}
+                  >
+                    {rec.biometric_verified ? 'VERIFIED' : 'PENDING BIO'}
+                  </span>
                 </div>
               ))
             )}
@@ -204,60 +563,112 @@ export default function HistoryView({ userRole }: { userRole: 'student' | 'lectu
     );
   }
 
+  // ==========================================
+  // LECTURER VIEW: LIST VIEW (Managed Sessions)
+  // ==========================================
+  const filteredSessions = sessions.filter(
+    (s) =>
+      s.course_code.toLowerCase().includes(lecturerSearch.toLowerCase()) ||
+      (s.venue && s.venue.toLowerCase().includes(lecturerSearch.toLowerCase()))
+  );
+
   return (
-    <div className="min-h-screen bg-background text-foreground p-4 pb-24">
-      {/* List View Header */}
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold mb-2">Session History</h1>
-        <p className="text-muted-foreground">
-          {userRole === 'student' ? 'Your attendance records' : 'Manage past class sessions'}
+    <div className="w-full max-w-lg mx-auto px-4 py-6 space-y-5 animate-in fade-in duration-300">
+      {/* Header */}
+      <div className="border-b border-[#1C1F25] pb-3">
+        <div className="flex items-center gap-1.5 font-mono text-[9px] text-[#3ED6B8] uppercase tracking-widest font-black">
+          <span>FACILITATOR LOG</span>
+          <span className="w-1.5 h-1.5 rounded-full bg-[#3ED6B8]" />
+        </div>
+        <h1 className="text-xl font-black text-white tracking-tight">
+          Managed Sessions
+        </h1>
+        <p className="text-xs text-zinc-400">
+          Review, resume ongoing classes, or download certified PDF sheets
         </p>
       </div>
 
+      {/* Search Input */}
+      <div className="relative">
+        <Search
+          size={14}
+          className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500"
+        />
+        <Input
+          placeholder="Search by course code or venue..."
+          value={lecturerSearch}
+          onChange={(e) => setLecturerSearch(e.target.value)}
+          className="h-10 pl-9 bg-[#131519] border-[#1C1F25] text-xs text-white placeholder:text-zinc-600 rounded-xl"
+        />
+      </div>
+
+      {/* Sessions List */}
       {loading && sessions.length === 0 ? (
-        <div className="flex justify-center py-12">Loading...</div>
+        <div className="text-center py-12 font-mono text-xs text-zinc-500 animate-pulse">
+          Loading instructional sessions archive...
+        </div>
+      ) : filteredSessions.length === 0 ? (
+        <div className="bg-[#131519] border border-[#1C1F25] rounded-2xl p-8 text-center space-y-2">
+          <Clock size={28} className="mx-auto text-zinc-600" />
+          <p className="text-xs text-zinc-400 font-mono">
+            No class sessions registered yet.
+          </p>
+        </div>
       ) : (
-        <div className="space-y-4">
-          {sessions.length === 0 ? (
-            <div className="text-center py-12 text-muted-foreground">
-              <p>No sessions found.</p>
-            </div>
-          ) : (
-            sessions.map((session) => (
-              <div
-                key={session.id}
-                onClick={() => handleSessionClick(session.id)}
-                className="bg-card rounded-xl p-4 border border-border hover:border-primary/50 transition-all cursor-pointer active:scale-[0.99]"
-              >
-                <div className="flex items-start justify-between mb-3">
-                  <div>
-                    <h3 className="font-bold text-lg">{session.course_code}</h3>
-                    {session.course_name && <p className="text-sm text-muted-foreground">{session.course_name}</p>}
+        <div className="space-y-3">
+          {filteredSessions.map((session) => (
+            <div
+              key={session.id}
+              onClick={() => handleSessionClick(session.id)}
+              className="group bg-[#131519] border border-[#1C1F25] hover:border-[#3ED6B8]/40 rounded-xl p-4 transition-all cursor-pointer shadow-sm relative"
+            >
+              <div className="flex items-start justify-between mb-2">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-bold text-base text-white group-hover:text-[#3ED6B8] transition-colors">
+                      {session.course_code}
+                    </h3>
+                    <span className="font-mono text-[9px] text-zinc-500">
+                      #{session.id}
+                    </span>
                   </div>
-                  {session.is_active ? (
-                    <span className="bg-emerald-500/10 text-emerald-500 text-xs px-2 py-1 rounded-full animate-pulse border border-emerald-500/20">
-                      Active
-                    </span>
-                  ) : (
-                    <span className="text-xs text-muted-foreground bg-muted px-2 py-1 rounded-full">
-                      Ended
-                    </span>
+                  {session.course_name && (
+                    <p className="text-xs text-zinc-400">{session.course_name}</p>
                   )}
                 </div>
 
-                <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                  <div className="flex items-center gap-1.5">
-                    <CalendarDays size={14} />
+                {/* Status Badge */}
+                {session.is_active ? (
+                  <span className="font-mono text-[9px] font-bold text-[#3ED6B8] bg-[#173F38] px-2.5 py-1 rounded-md border border-[#3ED6B8]/40 animate-pulse flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#3ED6B8]" />
+                    LIVE
+                  </span>
+                ) : (
+                  <span className="font-mono text-[9px] text-zinc-500 bg-[#191C22] px-2 py-0.5 rounded border border-[#1C1F25]">
+                    CONCLUDED
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between font-mono text-[11px] text-zinc-400 pt-2 border-t border-[#1C1F25]">
+                <div className="flex items-center gap-4">
+                  <span className="flex items-center gap-1.5">
+                    <CalendarDays size={12} className="text-[#3ED6B8]" />
                     {new Date(session.start_time).toLocaleDateString()}
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <MapPin size={14} />
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <MapPin size={12} className="text-zinc-500" />
                     {session.venue}
-                  </div>
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1 text-[#3ED6B8] group-hover:translate-x-1 transition-transform">
+                  <span className="text-[10px] font-bold">Details</span>
+                  <ChevronRight size={14} />
                 </div>
               </div>
-            ))
-          )}
+            </div>
+          ))}
         </div>
       )}
     </div>

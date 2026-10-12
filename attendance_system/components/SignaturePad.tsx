@@ -2,7 +2,6 @@
 
 import React, { useRef, useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Eraser, Check, PenTool } from 'lucide-react';
 
 interface SignaturePadProps {
@@ -11,7 +10,11 @@ interface SignaturePadProps {
   title?: string;
 }
 
-export default function SignaturePad({ onSave, onCancel, title = "Digital Signature" }: SignaturePadProps) {
+export default function SignaturePad({
+  onSave,
+  onCancel,
+  title = 'Digital Signature Audit',
+}: SignaturePadProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isDrawing, setIsDrawing] = useState(false);
   const [hasDrawn, setHasDrawn] = useState(false);
@@ -96,64 +99,75 @@ export default function SignaturePad({ onSave, onCancel, title = "Digital Signat
   };
 
   return (
-    <Card className="w-full max-w-md mx-auto shadow-lg border">
-      <CardHeader className="pb-3 text-center">
-        <div className="flex items-center justify-center gap-2 mb-1">
-          <PenTool className="h-5 w-5 text-primary" />
-          <CardTitle className="text-base font-semibold">{title}</CardTitle>
+    <div className="relative bg-[#131519] border border-[#1C1F25] rounded-2xl p-5 shadow-2xl hud-frame space-y-4">
+      <div className="hud-frame-tl" />
+      <div className="hud-frame-tr" />
+      <div className="hud-frame-bl" />
+      <div className="hud-frame-br" />
+
+      <div className="text-center space-y-1">
+        <div className="flex items-center justify-center gap-1.5 font-mono text-[9px] uppercase tracking-widest text-[#3ED6B8] font-bold">
+          <PenTool size={12} />
+          CRYPTOGRAPHIC AUDIT
         </div>
-        <p className="text-xs text-muted-foreground">
-          Sign inside the box to certify your attendance
+        <h2 className="text-base font-bold text-white tracking-tight">{title}</h2>
+        <p className="text-[10px] text-zinc-400">
+          Sign on the touchscreen canvas to certify your verified presence
         </p>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-lg overflow-hidden bg-white">
-          <canvas
-            ref={canvasRef}
-            width={340}
-            height={140}
-            className="w-full h-[140px] touch-none cursor-crosshair"
-            onMouseDown={startDrawing}
-            onMouseMove={draw}
-            onMouseUp={stopDrawing}
-            onMouseLeave={stopDrawing}
-            onTouchStart={startDrawing}
-            onTouchMove={draw}
-            onTouchEnd={stopDrawing}
-          />
-        </div>
+      </div>
 
-        <div className="flex justify-between items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={clearCanvas}
-            className="flex items-center gap-1 text-xs"
-          >
-            <Eraser className="h-3.5 w-3.5" />
-            Clear
-          </Button>
+      <div className="border border-white/20 rounded-xl overflow-hidden bg-slate-50 shadow-inner">
+        <canvas
+          ref={canvasRef}
+          width={340}
+          height={140}
+          className="w-full h-[140px] touch-none cursor-crosshair bg-white"
+          onMouseDown={startDrawing}
+          onMouseMove={draw}
+          onMouseUp={stopDrawing}
+          onMouseLeave={stopDrawing}
+          onTouchStart={startDrawing}
+          onTouchMove={draw}
+          onTouchEnd={stopDrawing}
+        />
+      </div>
 
-          <div className="flex gap-2">
-            {onCancel && (
-              <Button type="button" variant="ghost" size="sm" onClick={onCancel} className="text-xs">
-                Cancel
-              </Button>
-            )}
+      <div className="flex justify-between items-center gap-2 pt-1">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={clearCanvas}
+          className="h-9 px-3 bg-[#191C22] border-[#1C1F25] hover:bg-[#1C1F25] text-zinc-300 text-xs rounded-xl flex items-center gap-1.5"
+        >
+          <Eraser size={13} />
+          Clear
+        </Button>
+
+        <div className="flex gap-2">
+          {onCancel && (
             <Button
               type="button"
+              variant="ghost"
               size="sm"
-              disabled={!hasDrawn}
-              onClick={saveSignature}
-              className="flex items-center gap-1 text-xs bg-green-600 hover:bg-green-700 text-white"
+              onClick={onCancel}
+              className="h-9 text-xs text-zinc-400 hover:text-white"
             >
-              <Check className="h-3.5 w-3.5" />
-              Confirm Signature
+              Skip
             </Button>
-          </div>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            disabled={!hasDrawn}
+            onClick={saveSignature}
+            className="h-9 px-4 bg-[#3ED6B8] hover:bg-[#3ED6B8]/90 text-black font-bold text-xs rounded-xl shadow-[0_0_15px_rgba(62,214,184,0.3)] flex items-center gap-1.5 disabled:opacity-40"
+          >
+            <Check size={14} />
+            Confirm Signature
+          </Button>
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }

@@ -1,6 +1,6 @@
 import { getResolvedApiBaseUrl, ensureFirebaseBackend, isApkPlatform } from './firebaseBackend';
 
-const DEFAULT_API_URL = 'http://localhost:8000';
+const DEFAULT_API_URL = 'https://qrcodeattendance-production-bd24.up.railway.app';
 
 export function getApiBaseUrl(): string {
   return getResolvedApiBaseUrl();

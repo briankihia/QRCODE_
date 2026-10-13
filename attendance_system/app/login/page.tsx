@@ -2,54 +2,36 @@
 
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/context/AuthContext';
-import { apiRequest, endpoints, getApiBaseUrl } from '@/lib/api';
-import { isApkPlatform, refreshFirebaseBackend, ensureFirebaseBackend } from '@/lib/firebaseBackend';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { apiRequest, endpoints } from '@/lib/api';
+import { isApkPlatform, ensureFirebaseBackend } from '@/lib/firebaseBackend';
 import { toast } from 'sonner';
-import { Shield, Lock, User, Radio, RefreshCw, KeyRound, Sparkles } from 'lucide-react';
+import { ShieldCheck, Lock, User, RefreshCw, Eye, EyeOff, ArrowRight } from 'lucide-react';
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [backendUrl, setBackendUrl] = useState('');
-  const [isRefreshingBackend, setIsRefreshingBackend] = useState(false);
-  const [isApk, setIsApk] = useState(false);
   const { login } = useAuth();
 
   useEffect(() => {
-    setIsApk(isApkPlatform());
-    setBackendUrl(getApiBaseUrl());
-
+    // Silently ensure the mobile app resolves the backend endpoint in the background
     if (isApkPlatform() || process.env.NEXT_PUBLIC_FORCE_FIREBASE) {
-      ensureFirebaseBackend().then((resolved) => {
-        setBackendUrl(resolved);
-      }).catch(console.error);
+      ensureFirebaseBackend().catch(console.error);
     }
   }, []);
 
-  const handleRefreshBackend = async () => {
-    setIsRefreshingBackend(true);
-    try {
-      const updated = await refreshFirebaseBackend();
-      setBackendUrl(updated);
-      toast.success(`Updated backend from Firebase: ${updated}`);
-    } catch (e: any) {
-      toast.error(e.message || 'Failed to refresh backend from Firebase');
-    } finally {
-      setIsRefreshingBackend(false);
-    }
-  };
-
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!username.trim() || !password) {
+      toast.error('Please enter your username and password');
+      return;
+    }
+
     setLoading(true);
 
     try {
-      const payload = { username, password };
-      console.log('[Login] Submitting payload:', payload);
+      const payload = { username: username.trim(), password };
 
       const data = await apiRequest<{ access: string; refresh: string }>(
         endpoints.login,
@@ -58,8 +40,6 @@ export default function LoginPage() {
           body: JSON.stringify(payload),
         }
       );
-
-      console.log('[Login] Success, received tokens. Fetching profile...');
 
       // Fetch user profile using the new token
       const user = await apiRequest<any>(endpoints.profile, {
@@ -71,7 +51,6 @@ export default function LoginPage() {
         user.role = user.role.toLowerCase();
       }
 
-      console.log('[Login] Fetched user profile:', user);
       login(data.access, data.refresh, user);
       toast.success(`Welcome back, ${user.first_name || user.username}!`);
     } catch (error: any) {
@@ -83,167 +62,114 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#0A0B0D] text-[#F1F5FA] px-4 selection:bg-[#3ED6B8]/20 selection:text-[#3ED6B8]">
-      <div className="relative w-full max-w-md bg-[#131519] border border-[#1C1F25] rounded-2xl p-6 shadow-2xl hud-frame animate-in fade-in duration-300">
-        {/* Tactical Corner Brackets */}
-        <div className="hud-frame-tl" />
-        <div className="hud-frame-tr" />
-        <div className="hud-frame-bl" />
-        <div className="hud-frame-br" />
+    <div className="min-h-screen w-full bg-[#0A0B0E] text-[#F1F5FA] flex flex-col justify-between p-6 pt-12 pb-8 selection:bg-indigo-500/20">
+      {/* Ambient background glow */}
+      <div className="fixed inset-0 pointer-events-none overflow-hidden">
+        <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-96 h-96 bg-indigo-600/15 rounded-full blur-[100px]" />
+        <div className="absolute top-1/3 -right-32 w-80 h-80 bg-emerald-500/10 rounded-full blur-[100px]" />
+      </div>
 
-        {/* Background Grid Pattern */}
-        <div
-          className="absolute inset-0 opacity-[0.03] pointer-events-none rounded-2xl"
-          style={{
-            backgroundImage:
-              'linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)',
-            backgroundSize: '16px 16px',
-          }}
-        />
-
-        {/* Header Section */}
-        <div className="text-center space-y-2 mb-6">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#173F38]/60 border border-[#3ED6B8]/40 text-[#3ED6B8] font-mono text-[9px] uppercase tracking-widest">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#3ED6B8] animate-ping" />
-            ATTENDA SECURE NODE
+      {/* Main Form Container */}
+      <div className="relative z-10 w-full max-w-sm mx-auto flex-1 flex flex-col justify-center">
+        {/* App Branding Header */}
+        <div className="mb-8">
+          <div className="h-14 w-14 rounded-2xl bg-gradient-to-tr from-indigo-600 to-indigo-500 p-0.5 shadow-lg shadow-indigo-600/30 mb-5 flex items-center justify-center">
+            <div className="h-full w-full bg-[#0E1017] rounded-[14px] flex items-center justify-center text-indigo-400">
+              <ShieldCheck className="h-7 w-7 text-indigo-400" />
+            </div>
           </div>
 
-          <h1 className="text-2xl font-black text-white tracking-tight">
-            Sign In to Account
+          <h1 className="text-2xl font-bold tracking-tight text-white mb-1.5">
+            Welcome to Attenda
           </h1>
-          <p className="text-xs text-zinc-400">
-            Enter institutional credentials to initialize biometric session
+          <p className="text-xs text-zinc-400 leading-relaxed">
+            Enter your registration number or faculty ID to sign in to your attendance session.
           </p>
         </div>
 
         {/* Login Form */}
         <form onSubmit={handleLogin} className="space-y-4">
-          <div className="space-y-1.5">
-            <Label
+          <div>
+            <label
               htmlFor="username"
-              className="font-mono text-[10px] uppercase tracking-wider text-zinc-400 flex items-center gap-1.5"
+              className="block text-[11px] font-semibold text-zinc-400 mb-2 uppercase tracking-wider"
             >
-              <User size={12} className="text-[#3ED6B8]" />
               Username / Registration No
-            </Label>
-            <Input
-              id="username"
-              type="text"
-              placeholder="e.g. logan or prof_x"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              required
-              className="h-12 bg-[#0A0B0D] border-[#1C1F25] focus:border-[#3ED6B8] rounded-xl px-3.5 text-xs text-white placeholder:text-zinc-600 focus:ring-1 focus:ring-[#3ED6B8]/30 transition-all font-mono"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label
-              htmlFor="password"
-              className="font-mono text-[10px] uppercase tracking-wider text-zinc-400 flex items-center gap-1.5"
-            >
-              <Lock size={12} className="text-[#3ED6B8]" />
-              Password
-            </Label>
-            <Input
-              id="password"
-              type="password"
-              placeholder="••••••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              className="h-12 bg-[#0A0B0D] border-[#1C1F25] focus:border-[#3ED6B8] rounded-xl px-3.5 text-xs text-white placeholder:text-zinc-600 focus:ring-1 focus:ring-[#3ED6B8]/30 transition-all"
-            />
-          </div>
-
-          <Button
-            type="submit"
-            disabled={loading}
-            className="w-full h-12 bg-[#5B6EF5] hover:bg-[#5B6EF5]/90 text-white font-bold rounded-xl text-xs shadow-[0_0_20px_rgba(91,110,245,0.35)] transition-all active:scale-[0.98] mt-2"
-          >
-            {loading ? (
-              <span className="flex items-center gap-2">
-                <RefreshCw size={15} className="animate-spin" />
-                Authenticating Node...
-              </span>
-            ) : (
-              <span className="flex items-center gap-2">
-                <Shield size={15} />
-                Sign In
-              </span>
-            )}
-          </Button>
-        </form>
-
-        {/* Quick Demo Credentials Footer */}
-        <div className="mt-6 pt-5 border-t border-[#1C1F25] space-y-2.5">
-          <div className="flex items-center justify-between font-mono text-[9px] text-zinc-500 uppercase tracking-wider font-bold">
-            <span>QUICK DEMO ACCOUNTS</span>
-            <span className="text-[#3ED6B8]">1-CLICK PRESETS</span>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              className="py-2 px-2 bg-[#191C22] hover:bg-[#1C1F25] border border-[#1C1F25] hover:border-[#5B6EF5]/50 text-white rounded-lg text-[11px] font-mono transition-all text-center flex flex-col items-center gap-0.5 active:scale-95"
-              onClick={() => {
-                setUsername('prof_x');
-                setPassword('password123');
-              }}
-            >
-              <span className="font-bold text-[#5B6EF5]">prof_x</span>
-              <span className="text-[9px] text-zinc-500">Lecturer</span>
-            </button>
-
-            <button
-              type="button"
-              className="py-2 px-2 bg-[#191C22] hover:bg-[#1C1F25] border border-[#1C1F25] hover:border-[#3ED6B8]/50 text-white rounded-lg text-[11px] font-mono transition-all text-center flex flex-col items-center gap-0.5 active:scale-95"
-              onClick={() => {
-                setUsername('logan');
-                setPassword('password123');
-              }}
-            >
-              <span className="font-bold text-[#3ED6B8]">logan</span>
-              <span className="text-[9px] text-zinc-500">Student</span>
-            </button>
-
-            <button
-              type="button"
-              className="py-2 px-2 bg-[#191C22] hover:bg-[#1C1F25] border border-[#1C1F25] hover:border-[#F5A524]/50 text-white rounded-lg text-[11px] font-mono transition-all text-center flex flex-col items-center gap-0.5 active:scale-95"
-              onClick={() => {
-                setUsername('admin');
-                setPassword('password123');
-              }}
-            >
-              <span className="font-bold text-[#F5A524]">admin</span>
-              <span className="text-[9px] text-zinc-500">Admin</span>
-            </button>
-          </div>
-
-          {/* Backend Telemetry Target (Active in APK) */}
-          <div className="pt-3 border-t border-[#1C1F25]/80 flex items-center justify-between text-[10px] font-mono">
-            <div className="flex items-center gap-1.5 truncate">
-              <span className={`w-1.5 h-1.5 rounded-full ${isApk ? 'bg-[#3ED6B8] animate-pulse' : 'bg-zinc-600'}`} />
-              <span className="text-zinc-500 uppercase tracking-wider font-semibold">
-                {isApk ? 'APK NODE:' : 'API NODE:'}
-              </span>
-              <span className="text-zinc-400 font-mono truncate max-w-[190px]" title={backendUrl}>
-                {backendUrl || 'Resolving...'}
-              </span>
+            </label>
+            <div className="relative">
+              <User className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
+              <input
+                id="username"
+                type="text"
+                autoCapitalize="none"
+                autoCorrect="off"
+                placeholder="e.g. logan or prof_x"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                required
+                className="w-full h-13 bg-[#13151D] border border-zinc-800 focus:border-indigo-500 rounded-xl pl-11 pr-4 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:ring-1 focus:ring-indigo-500 transition-colors"
+              />
             </div>
-            {isApk && (
+          </div>
+
+          <div>
+            <label
+              htmlFor="password"
+              className="block text-[11px] font-semibold text-zinc-400 mb-2 uppercase tracking-wider"
+            >
+              Password
+            </label>
+            <div className="relative">
+              <Lock className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
+              <input
+                id="password"
+                type={showPassword ? 'text' : 'password'}
+                placeholder="••••••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+                className="w-full h-13 bg-[#13151D] border border-zinc-800 focus:border-indigo-500 rounded-xl pl-11 pr-11 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:ring-1 focus:ring-indigo-500 transition-colors"
+              />
               <button
                 type="button"
-                onClick={handleRefreshBackend}
-                disabled={isRefreshingBackend}
-                className="p-1 hover:text-[#3ED6B8] text-zinc-500 hover:bg-[#191C22] rounded transition-all active:scale-90"
-                title="Fetch latest backend from Firebase Console"
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 p-1 transition-colors"
+                tabIndex={-1}
               >
-                <RefreshCw size={12} className={isRefreshingBackend ? 'animate-spin text-[#3ED6B8]' : ''} />
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
-            )}
+            </div>
           </div>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full h-13 bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] disabled:opacity-50 text-white font-semibold rounded-xl text-sm shadow-lg shadow-indigo-600/25 transition-all flex items-center justify-center gap-2 mt-2 cursor-pointer"
+          >
+            {loading ? (
+              <>
+                <RefreshCw className="h-4 w-4 animate-spin" />
+                <span>Signing In...</span>
+              </>
+            ) : (
+              <>
+                <span>Sign In to Mobile Session</span>
+                <ArrowRight className="h-4 w-4" />
+              </>
+            )}
+          </button>
+        </form>
+      </div>
+
+      {/* Security & System Trust Footer */}
+      <div className="relative z-10 w-full max-w-sm mx-auto text-center pt-6">
+        <div className="flex items-center justify-center gap-1.5 text-[11px] text-zinc-500">
+          <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+          <span>Biometric Hardware Binding · Encrypted BLE QR</span>
         </div>
+        <p className="text-[10px] text-zinc-600 mt-1 font-mono">
+          Attenda Mobile v2.4
+        </p>
       </div>
     </div>
   );

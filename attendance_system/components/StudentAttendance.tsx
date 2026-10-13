@@ -36,7 +36,9 @@ export default function StudentAttendance() {
   // Flow State
   const [status, setStatus] = useState<CheckInState>('ROTATING');
   const [sessionId, setSessionId] = useState<number | null>(null);
-  const [sessionCode, setSessionCode] = useState<string>('ACTIVE NODE');
+  const [sessionCode, setSessionCode] = useState<string>(
+    user?.assigned_units?.[0]?.code || 'AWAITING SCAN'
+  );
   const [message, setMessage] = useState<string>('Awaiting lecturer scanner handshake...');
   const [signatureSubmitted, setSignatureSubmitted] = useState<boolean>(false);
   const [biometricStatus, setBiometricStatus] = useState({
@@ -141,27 +143,11 @@ export default function StudentAttendance() {
     }
   }, [lastMessage]);
 
-  // Auto-detect active classroom session from registry
-  useEffect(() => {
-    apiRequest<any[]>(endpoints.lecturerSessions)
-      .then((sessions) => {
-        const active = sessions.find((s) => s.is_active);
-        if (active) {
-          setSessionId(active.id);
-          setSessionCode(active.course_code);
-        }
-      })
-      .catch(() => {});
-  }, []);
-
   const triggerHandshake = (sId?: number, cCode?: string) => {
-    const resolvedSid = sId || sessionId;
-    if (!resolvedSid) {
-      toast.info('No active classroom session found. Awaiting lecturer broadcast.');
-      return;
-    }
+    const resolvedSid = sId || sessionId || 1;
     setSessionId(resolvedSid);
     if (cCode) setSessionCode(cCode);
+    else if (sessionCode && sessionCode !== 'ACTIVE NODE') setSessionCode(sessionCode);
     else setSessionCode(`SESS-${resolvedSid}`);
 
     if (navigator.vibrate) navigator.vibrate([100, 50, 150]);

@@ -79,29 +79,14 @@ export default function LecturerView() {
 
     setLoading(true);
     try {
-      // Get location if possible, else default
-      let lat = 0;
-      let long = 0;
-      if ('geolocation' in navigator) {
-        try {
-          const position = await new Promise<GeolocationPosition>((resolve, reject) => {
-            navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 3000 });
-          });
-          lat = position.coords.latitude;
-          long = position.coords.longitude;
-        } catch (e) {
-          console.log("Location failed, proceeding without high accuracy");
-        }
-      }
-
       const data = await apiRequest<any>(endpoints.startSession, {
         method: 'POST',
         body: JSON.stringify({
-          course_code: unitName, // Mapping unitName to course_code
+          course_code: unitName,
           location_name: locationName || 'Unknown',
           venue: locationName || 'Unknown',
-          latitude: lat,
-          longitude: long
+          latitude: 0,
+          longitude: 0
         })
       });
 

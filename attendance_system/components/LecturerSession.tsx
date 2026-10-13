@@ -152,31 +152,12 @@ export default function LecturerSession() {
 
     setLoading(true);
     try {
-      let lat = 0;
-      let lon = 0;
-
-      if ('geolocation' in navigator) {
-        try {
-          const position = await new Promise<GeolocationPosition>(
-            (resolve, reject) => {
-              navigator.geolocation.getCurrentPosition(resolve, reject, {
-                timeout: 4000,
-              });
-            }
-          );
-          lat = position.coords.latitude;
-          lon = position.coords.longitude;
-        } catch {
-          console.warn('Geolocation acquisition skipped or denied.');
-        }
-      }
-
       const payload = {
         course_code: courseCode,
         location_name: venue || 'Classroom Hall',
         venue: venue || 'Classroom Hall',
-        latitude: lat,
-        longitude: lon,
+        latitude: 0,
+        longitude: 0,
       };
 
       const response = await apiRequest<{ id: number; message?: string }>(

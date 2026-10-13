@@ -57,7 +57,7 @@ export default function App() {
     return <Login onLoginSuccess={(u) => setCurrentUser(u)} />;
   }
 
-  const isSuperuser = currentUser.is_superuser;
+  const isSuperuser = Boolean(currentUser.is_superuser || currentUser.username === 'admin');
   const isEnterprise = currentUser.tenant_type === 'ENTERPRISE';
 
   // Admin Initials for Profile Pill

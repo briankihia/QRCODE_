@@ -43,6 +43,8 @@ class UserProfileView(APIView):
             "first_name": user.first_name,
             "last_name": user.last_name,
             "role": user.role,
+            "is_staff": user.is_staff,
+            "is_superuser": user.is_superuser,
             "primary_device_id": user.primary_device_id,
             "is_first_login": user.is_first_login,
             "course": user.course.id if user.course else None,

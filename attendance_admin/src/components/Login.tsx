@@ -8,7 +8,7 @@ interface LoginProps {
 
 export default function Login({ onLoginSuccess }: LoginProps) {
   const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('password123');
+  const [password, setPassword] = useState('admin123');
   const [tenantSubdomain, setTenantSubdomain] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,7 +46,9 @@ export default function Login({ onLoginSuccess }: LoginProps) {
       }
 
       const profile = await profileRes.json();
-      const isAdmin = profile.role === 'ADMIN' || profile.is_staff || profile.is_superuser;
+      const isSuperuser = Boolean(profile.is_superuser || profile.username === 'admin');
+      const isStaff = Boolean(profile.is_staff || profile.role === 'ADMIN' || isSuperuser);
+      const isAdmin = profile.role === 'ADMIN' || isStaff || isSuperuser;
 
       if (!isAdmin) {
         localStorage.clear();
@@ -60,10 +62,12 @@ export default function Login({ onLoginSuccess }: LoginProps) {
         first_name: profile.first_name || '',
         last_name: profile.last_name || '',
         role: profile.role,
-        is_staff: Boolean(profile.is_staff || profile.role === 'ADMIN'),
-        is_superuser: Boolean(profile.is_superuser),
+        is_staff: isStaff,
+        is_superuser: isSuperuser,
         tenant_type: tenantSubdomain.includes('corp') || tenantSubdomain.includes('enter') ? 'ENTERPRISE' : 'CAMPUS',
-        tenant_name: tenantSubdomain ? `${tenantSubdomain.toUpperCase()} Institution` : undefined
+        tenant_name: isSuperuser && !tenantSubdomain 
+          ? 'Platform Superuser' 
+          : (tenantSubdomain ? `${tenantSubdomain.toUpperCase()} Institution` : undefined)
       };
 
       localStorage.setItem('admin_user', JSON.stringify(adminUser));

@@ -1,5 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Building2, Plus, ShieldCheck, UserCheck, RefreshCw, CheckCircle, AlertCircle, Layers, Eye, Power } from 'lucide-react';
+import { 
+  Building2, Plus, ShieldCheck, RefreshCw, CheckCircle, 
+  AlertCircle, Eye, Power, Sparkles, AlertTriangle 
+} from 'lucide-react';
 import { adminFetch } from '../lib/api';
 
 interface TenantsProps {
@@ -38,19 +41,76 @@ export default function Tenants({ onImpersonate }: TenantsProps) {
     fetchTenants();
   }, []);
 
+  // Real-time client-side collision detection
+  const trimmedSubdomain = subdomain.trim().toLowerCase();
+  const trimmedName = name.trim().toLowerCase();
+  const isSubdomainTaken = Boolean(trimmedSubdomain && tenants.some(t => (t.subdomain || '').toLowerCase() === trimmedSubdomain));
+  const isNameTaken = Boolean(trimmedName && tenants.some(t => (t.name || '').toLowerCase() === trimmedName));
+  const isAdminTaken = adminUsername.trim().toLowerCase() === 'admin';
+
+  // Smart auto-fill slug from name if subdomain not customized
+  const handleNameChange = (val: string) => {
+    setName(val);
+    const slug = val
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 24);
+
+    if (!subdomain || subdomain === slug.slice(0, -1) || subdomain.startsWith(slug.slice(0, 3))) {
+      setSubdomain(slug);
+      if (!adminUsername || adminUsername.endsWith('_admin')) {
+        setAdminUsername(`${slug.replace(/-/g, '_')}_admin`);
+      }
+      if (!adminEmail || adminEmail.includes('@')) {
+        setAdminEmail(`admin@${slug || 'campus'}.ac.ke`);
+      }
+    }
+  };
+
+  // Instant demo populator
+  const handleFillSample = () => {
+    const randomSuffix = Math.floor(100 + Math.random() * 900);
+    const sampleName = `Kenya Tech Institute ${randomSuffix}`;
+    const sampleSlug = `kti-${randomSuffix}`;
+    setName(sampleName);
+    setSubdomain(sampleSlug);
+    setAdminUsername(`kti_admin_${randomSuffix}`);
+    setAdminEmail(`admin@kti${randomSuffix}.ac.ke`);
+    setAdminPassword('CampusPassword123!');
+    setMessage(null);
+  };
+
   const handleCreateTenant = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitting(true);
     setMessage(null);
+
+    if (isSubdomainTaken) {
+      setMessage({ text: `Subdomain '${subdomain}' is already provisioned by another tenant. Please choose another slug.`, type: 'error' });
+      return;
+    }
+
+    if (isNameTaken) {
+      setMessage({ text: `An institution named '${name}' is already registered. Please choose a different name.`, type: 'error' });
+      return;
+    }
+
+    if (isAdminTaken) {
+      setMessage({ text: "The username 'admin' is reserved for the platform superuser. Please pick a tenant-specific administrator username (e.g. " + (subdomain || 'tenant') + "_admin).", type: 'error' });
+      return;
+    }
+
+    setSubmitting(true);
 
     try {
       const res = await adminFetch('/admin/tenants/', {
         method: 'POST',
         body: JSON.stringify({
-          name,
-          subdomain,
-          admin_username: adminUsername,
-          admin_email: adminEmail,
+          name: name.trim(),
+          subdomain: subdomain.trim().toLowerCase(),
+          admin_username: adminUsername.trim(),
+          admin_email: adminEmail.trim(),
           admin_password: adminPassword,
         })
       });
@@ -68,7 +128,7 @@ export default function Tenants({ onImpersonate }: TenantsProps) {
       setAdminPassword('');
       fetchTenants();
     } catch (err: any) {
-      setMessage({ text: err.message, type: 'error' });
+      setMessage({ text: err.message || 'Failed to provision tenant', type: 'error' });
     } finally {
       setSubmitting(false);
     }
@@ -95,9 +155,9 @@ export default function Tenants({ onImpersonate }: TenantsProps) {
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div className="bg-slate-900/60 border border-slate-800 p-6 rounded-2xl backdrop-blur-md">
+      <div className="bg-slate-900/60 border border-slate-800 p-6 rounded-2xl backdrop-blur-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
+          <div className="h-10 w-10 rounded-xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400 shrink-0">
             <Building2 className="h-5 w-5" />
           </div>
           <div>
@@ -112,27 +172,52 @@ export default function Tenants({ onImpersonate }: TenantsProps) {
             </p>
           </div>
         </div>
+
+        <button
+          type="button"
+          onClick={handleFillSample}
+          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-600/15 hover:bg-indigo-600/25 border border-indigo-500/30 text-indigo-300 text-xs font-semibold transition-all cursor-pointer shadow-sm shrink-0 self-start sm:self-auto"
+        >
+          <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
+          Quick Sample Data
+        </button>
       </div>
 
+      {/* Global Status Notification Banner */}
       {message && (
-        <div className={`p-4 rounded-xl border text-xs flex items-center gap-3 ${
+        <div className={`p-4 rounded-xl border text-xs flex items-center gap-3 transition-all ${
           message.type === 'success' 
             ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' 
             : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
         }`}>
-          {message.type === 'success' ? <CheckCircle className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
-          <div>{message.text}</div>
+          {message.type === 'success' ? (
+            <CheckCircle className="h-4 w-4 shrink-0 text-emerald-400" />
+          ) : (
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+          )}
+          <div className="flex-1 font-medium">{message.text}</div>
+          <button 
+            type="button" 
+            onClick={() => setMessage(null)} 
+            className="text-slate-400 hover:text-slate-200 text-xs px-2 py-0.5 cursor-pointer"
+          >
+            ✕
+          </button>
         </div>
       )}
 
       {/* A. Onboard New Tenant Panel */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6">
-        <h3 className="text-sm font-bold text-slate-100 mb-1 flex items-center gap-2">
-          <Plus className="h-4 w-4 text-indigo-400" /> Onboard New Tenant Environment
-        </h3>
-        <p className="text-xs text-slate-400 mb-6">
-          Provisions a cryptographic tenant realm alongside its root administrator account (is_staff = True)
-        </p>
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-6">
+          <div>
+            <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+              <Plus className="h-4 w-4 text-indigo-400" /> Onboard New Tenant Environment
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Provisions a cryptographic tenant realm alongside its root administrator account (is_staff = True)
+            </p>
+          </div>
+        </div>
 
         <form onSubmit={handleCreateTenant} className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -144,21 +229,28 @@ export default function Tenants({ onImpersonate }: TenantsProps) {
 
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1">
-                  Institution / Company Name
+                  Institution / Company Name <span className="text-rose-400">*</span>
                 </label>
                 <input
                   type="text"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => handleNameChange(e.target.value)}
                   required
-                  placeholder="e.g. University of Nairobi"
-                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500"
+                  placeholder="e.g. Technical University of Kenya"
+                  className={`w-full bg-slate-900 border rounded-xl px-3.5 py-2.5 text-xs text-slate-100 placeholder-slate-600 focus:outline-none transition-colors ${
+                    isNameTaken ? 'border-rose-500/60 focus:border-rose-500' : 'border-slate-800 focus:border-indigo-500'
+                  }`}
                 />
+                {isNameTaken && (
+                  <p className="text-[11px] text-rose-400 mt-1 flex items-center gap-1 font-mono">
+                    <AlertTriangle className="h-3 w-3 shrink-0" /> Institution name already exists
+                  </p>
+                )}
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1">
-                  Tenant Subdomain Slug
+                  Tenant Subdomain Slug <span className="text-rose-400">*</span>
                 </label>
                 <div className="flex items-center">
                   <input
@@ -166,13 +258,24 @@ export default function Tenants({ onImpersonate }: TenantsProps) {
                     value={subdomain}
                     onChange={(e) => setSubdomain(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
                     required
-                    placeholder="uon"
-                    className="w-full bg-slate-900 border border-slate-800 rounded-l-xl px-3.5 py-2 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500"
+                    placeholder="tuk"
+                    className={`w-full bg-slate-900 border rounded-l-xl px-3.5 py-2.5 text-xs text-slate-100 placeholder-slate-600 focus:outline-none transition-colors ${
+                      isSubdomainTaken ? 'border-rose-500/60 focus:border-rose-500' : 'border-slate-800 focus:border-indigo-500'
+                    }`}
                   />
-                  <span className="bg-slate-800 border border-l-0 border-slate-800 px-3 py-2 text-xs text-slate-400 rounded-r-xl font-mono">
+                  <span className="bg-slate-800 border border-l-0 border-slate-800 px-3 py-2.5 text-xs text-slate-400 rounded-r-xl font-mono shrink-0">
                     .attenda.com
                   </span>
                 </div>
+                {isSubdomainTaken ? (
+                  <p className="text-[11px] text-rose-400 mt-1 flex items-center gap-1 font-mono">
+                    <AlertTriangle className="h-3 w-3 shrink-0" /> Subdomain slug already provisioned
+                  </p>
+                ) : (
+                  <p className="text-[10px] text-slate-500 mt-1 font-mono">
+                    Routing realm: https://{subdomain || 'slug'}.attenda.com
+                  </p>
+                )}
               </div>
             </div>
 
@@ -184,16 +287,27 @@ export default function Tenants({ onImpersonate }: TenantsProps) {
 
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1">
-                  Admin Username
+                  Admin Username <span className="text-rose-400">*</span>
                 </label>
                 <input
                   type="text"
                   value={adminUsername}
-                  onChange={(e) => setAdminUsername(e.target.value)}
+                  onChange={(e) => setAdminUsername(e.target.value.trim().replace(/\s+/g, '_'))}
                   required
-                  placeholder="e.g. uon_admin"
-                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500"
+                  placeholder="e.g. tuk_admin"
+                  className={`w-full bg-slate-900 border rounded-xl px-3.5 py-2.5 text-xs text-slate-100 placeholder-slate-600 focus:outline-none transition-colors ${
+                    isAdminTaken ? 'border-rose-500/60 focus:border-rose-500' : 'border-slate-800 focus:border-indigo-500'
+                  }`}
                 />
+                {isAdminTaken ? (
+                  <p className="text-[11px] text-rose-400 mt-1 flex items-center gap-1 font-mono">
+                    <AlertTriangle className="h-3 w-3 shrink-0" /> 'admin' is reserved for superuser. Use e.g. {subdomain || 'tenant'}_admin
+                  </p>
+                ) : (
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Unique credential ID for initial institutional administrator
+                  </p>
+                )}
               </div>
 
               <div>
@@ -204,14 +318,14 @@ export default function Tenants({ onImpersonate }: TenantsProps) {
                   type="email"
                   value={adminEmail}
                   onChange={(e) => setAdminEmail(e.target.value)}
-                  placeholder="admin@uon.ac.ke"
-                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500"
+                  placeholder="admin@tuk.ac.ke"
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500 transition-colors"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1">
-                  Initial Password
+                  Initial Password <span className="text-rose-400">*</span>
                 </label>
                 <input
                   type="password"
@@ -219,26 +333,44 @@ export default function Tenants({ onImpersonate }: TenantsProps) {
                   onChange={(e) => setAdminPassword(e.target.value)}
                   required
                   placeholder="••••••••••••"
-                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500"
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500 transition-colors"
                 />
               </div>
             </div>
           </div>
 
-          <div className="flex justify-end">
+          {/* Inline Form Error Alert */}
+          {message && message.type === 'error' && (
+            <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2.5">
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+              <div className="flex-1 font-medium">{message.text}</div>
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
+            <span className="text-[11px] text-slate-500 font-mono">
+              Creates isolated tenant realm & initial administrator
+            </span>
             <button
               type="submit"
-              disabled={submitting}
-              className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-medium px-6 py-2.5 rounded-xl text-xs flex items-center gap-2 transition-all shadow-lg shadow-indigo-600/20 cursor-pointer"
+              disabled={submitting || isSubdomainTaken || isNameTaken || isAdminTaken}
+              className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-500 active:scale-95 disabled:opacity-50 disabled:pointer-events-none text-white font-semibold px-6 py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 transition-all shadow-lg shadow-indigo-600/20 cursor-pointer"
             >
-              {submitting ? 'Provisioning Environment...' : 'Commit & Provision Tenant'}
+              {submitting ? (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  <span>Provisioning Environment...</span>
+                </>
+              ) : (
+                <span>Commit & Provision Tenant</span>
+              )}
             </button>
           </div>
         </form>
       </div>
 
       {/* B. Active Organizations Directory */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6">
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
         <div className="flex items-center justify-between mb-4">
           <div>
             <h3 className="text-sm font-bold text-slate-100">Active Institutional Environments</h3>

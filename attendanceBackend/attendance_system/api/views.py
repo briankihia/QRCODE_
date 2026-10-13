@@ -4,6 +4,7 @@ from rest_framework.response import Response
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.http import HttpResponse
+from django.db import transaction
 from django.db.models import Avg, Count, Q
 from .models import User, LectureSession, AttendanceRecord, BiometricChallenge, Course, Unit, SecurityIncident, Tenant
 from .serializers import LectureSessionSerializer, LectureSessionDetailSerializer, AttendanceRecordSerializer, RegisterSerializer
@@ -2208,23 +2209,38 @@ class AdminDashboardTenantsView(APIView):
         admin_email = request.data.get('admin_email', '').strip()
         admin_password = request.data.get('admin_password', '').strip()
 
-        if not all([name, subdomain, admin_username, admin_password]):
-            return Response({"error": "Institution name, subdomain, admin username and password are required"}, status=status.HTTP_400_BAD_REQUEST)
+        missing = []
+        if not name: missing.append("Institution Name")
+        if not subdomain: missing.append("Subdomain Slug")
+        if not admin_username: missing.append("Admin Username")
+        if not admin_password: missing.append("Admin Password")
+        if missing:
+            return Response({"error": f"Please provide all required fields: {', '.join(missing)}"}, status=status.HTTP_400_BAD_REQUEST)
 
-        if Tenant.objects.filter(subdomain=subdomain).exists():
-            return Response({"error": f"Subdomain '{subdomain}' is already provisioned"}, status=status.HTTP_400_BAD_REQUEST)
+        if Tenant.objects.filter(name__iexact=name).exists():
+            return Response({"error": f"An institution named '{name}' is already provisioned. Please enter a unique institution name."}, status=status.HTTP_400_BAD_REQUEST)
 
-        if User.objects.filter(username=admin_username).exists():
-            return Response({"error": f"Username '{admin_username}' is already taken"}, status=status.HTTP_400_BAD_REQUEST)
+        if Tenant.objects.filter(subdomain__iexact=subdomain).exists():
+            return Response({"error": f"Subdomain slug '{subdomain}' is already in use by another tenant. Please choose a different subdomain slug."}, status=status.HTTP_400_BAD_REQUEST)
 
-        tenant = Tenant.objects.create(name=name, subdomain=subdomain, code=subdomain.upper(), is_active=True)
-        admin_user = User.objects.create_user(
-            username=admin_username,
-            email=admin_email,
-            password=admin_password,
-            role='ADMIN',
-            is_staff=True
-        )
+        if Tenant.objects.filter(code__iexact=subdomain.upper()).exists():
+            return Response({"error": f"Tenant code '{subdomain.upper()}' is already in use. Please choose a different subdomain slug."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if User.objects.filter(username__iexact=admin_username).exists():
+            return Response({"error": f"Admin username '{admin_username}' is already taken. Please choose a unique username (e.g. {subdomain}_admin)."}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            with transaction.atomic():
+                tenant = Tenant.objects.create(name=name, subdomain=subdomain, code=subdomain.upper(), is_active=True)
+                admin_user = User.objects.create_user(
+                    username=admin_username,
+                    email=admin_email,
+                    password=admin_password,
+                    role='ADMIN',
+                    is_staff=True
+                )
+        except Exception as e:
+            return Response({"error": f"Database provisioning failed: {str(e)}"}, status=status.HTTP_400_BAD_REQUEST)
 
         return Response({
             "message": f"Tenant '{name}' provisioned successfully with root admin '{admin_username}'",

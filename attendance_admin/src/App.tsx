@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   BarChart3, Building2, Calendar, Users, GraduationCap, 
   ShieldAlert, BrainCircuit, AlertTriangle, LogOut, Radio, 
-  QrCode, ShieldCheck, Activity, Layers, Eye, ArrowLeft
+  QrCode, ShieldCheck, Activity, Layers, Eye, ArrowLeft, Menu, X
 } from 'lucide-react';
 import { getStoredUser, clearAdminAuth, AdminUser, adminFetch } from './lib/api';
 import Login from './components/Login';
@@ -27,6 +27,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<string>('overview');
   const [inProgressCount, setInProgressCount] = useState<number>(0);
   const [lastSyncSeconds, setLastSyncSeconds] = useState<number>(3);
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
 
   // Poll in-progress sessions & live sync status
   useEffect(() => {
@@ -137,22 +138,40 @@ export default function App() {
 
   return (
     <div className="flex h-screen bg-slate-950 text-slate-100 overflow-hidden font-sans">
+      {/* Mobile Drawer Overlay */}
+      {sidebarOpen && (
+        <div 
+          onClick={() => setSidebarOpen(false)}
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 md:hidden transition-opacity" 
+        />
+      )}
+
       {/* Sidebar */}
-      <aside className="w-64 bg-slate-900 border-r border-slate-800 flex flex-col justify-between shrink-0">
+      <aside className={`fixed md:static inset-y-0 left-0 z-50 w-64 bg-slate-900 border-r border-slate-800 flex flex-col justify-between shrink-0 transition-transform duration-300 ${
+        sidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full md:translate-x-0'
+      }`}>
         <div>
           {/* Brand header */}
-          <div className="p-6 border-b border-slate-800 flex items-center gap-3">
-            <div className="h-9 w-9 rounded-xl bg-indigo-600/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400 shadow-inner">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-sm font-bold text-slate-100 tracking-tight">Attenda Admin</h1>
-              <div className="text-[10px] text-slate-400 font-medium">
-                {impersonatedTenant 
-                  ? `${impersonatedTenant.name} (Scoped)`
-                  : (isSuperuser ? 'Platform Superuser' : (currentUser.tenant_name || 'Campus Tenant Realm'))}
+          <div className="p-6 border-b border-slate-800 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="h-9 w-9 rounded-xl bg-indigo-600/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400 shadow-inner">
+                <ShieldCheck className="h-5 w-5" />
+              </div>
+              <div>
+                <h1 className="text-sm font-bold text-slate-100 tracking-tight">Attenda Admin</h1>
+                <div className="text-[10px] text-slate-400 font-medium">
+                  {impersonatedTenant 
+                    ? `${impersonatedTenant.name} (Scoped)`
+                    : (isSuperuser ? 'Platform Superuser' : (currentUser.tenant_name || 'Campus Tenant Realm'))}
+                </div>
               </div>
             </div>
+            <button
+              onClick={() => setSidebarOpen(false)}
+              className="md:hidden p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
 
           {/* Navigation links */}
@@ -164,7 +183,10 @@ export default function App() {
               return (
                 <button
                   key={item.id}
-                  onClick={() => setActiveTab(item.id)}
+                  onClick={() => {
+                    setActiveTab(item.id);
+                    setSidebarOpen(false);
+                  }}
                   className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                     isActive 
                       ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20' 
@@ -206,7 +228,7 @@ export default function App() {
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Impersonation Alert Banner */}
         {impersonatedTenant && (
-          <div className="bg-amber-500/10 border-b border-amber-500/30 px-6 py-2.5 flex items-center justify-between text-xs text-amber-200 shrink-0">
+          <div className="bg-amber-500/10 border-b border-amber-500/30 px-4 md:px-6 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-200 shrink-0">
             <div className="flex items-center gap-2.5">
               <Eye className="h-4 w-4 text-amber-400 animate-pulse shrink-0" />
               <span>
@@ -222,7 +244,7 @@ export default function App() {
                 localStorage.removeItem('admin_tenant');
                 setActiveTab('tenants');
               }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-semibold text-xs border border-amber-500/40 transition-colors cursor-pointer shadow-sm"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-semibold text-xs border border-amber-500/40 transition-colors cursor-pointer shadow-sm self-start sm:self-auto"
               title="Return to multi-tenant platform view"
             >
               <ArrowLeft className="h-3.5 w-3.5" /> Return to Platform Superadmin
@@ -231,9 +253,18 @@ export default function App() {
         )}
 
         {/* Persistent Global Topbar */}
-        <header className="h-16 bg-slate-900 border-b border-slate-800 px-6 flex items-center justify-between shrink-0">
+        <header className="h-16 bg-slate-900 border-b border-slate-800 px-4 md:px-6 flex items-center justify-between shrink-0">
           {/* Live Status Chips */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 md:gap-3">
+            {/* Mobile Hamburger Toggle */}
+            <button
+              onClick={() => setSidebarOpen(true)}
+              className="md:hidden p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+              title="Open Navigation Menu"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+
             {/* Live Count Chip */}
             <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 px-3 py-1.5 rounded-full text-xs font-medium text-slate-300">
               <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />

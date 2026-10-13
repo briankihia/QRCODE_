@@ -56,17 +56,17 @@ class TenantMiddleware:
                         tenant = Tenant.objects.filter(subdomain__iexact=tenant_code, is_active=True).first()
                     request.tenant = tenant
                 else:
-                try:
-                    host = request.get_host().split(':')[0]
-                except Exception:
-                    host = ''
-                parts = host.split('.')
-                if len(parts) > 2:
-                    subdomain = parts[0].lower()
-                    # Skip matching cloud platforms / deployment URLs as tenant subdomains
-                    cloud_domains = ('qrcodeattendance', 'railway', 'up', 'vercel', 'localhost', '127', 'app', 'api', 'admin')
-                    if not any(subdomain.startswith(c) for c in cloud_domains):
-                        request.tenant = Tenant.objects.filter(subdomain__iexact=subdomain, is_active=True).first()
+                    try:
+                        host = request.get_host().split(':')[0]
+                    except Exception:
+                        host = ''
+                    parts = host.split('.')
+                    if len(parts) > 2:
+                        subdomain = parts[0].lower()
+                        # Skip matching cloud platforms / deployment URLs as tenant subdomains
+                        cloud_domains = ('qrcodeattendance', 'railway', 'up', 'vercel', 'localhost', '127', 'app', 'api', 'admin')
+                        if not any(subdomain.startswith(c) for c in cloud_domains):
+                            request.tenant = Tenant.objects.filter(subdomain__iexact=subdomain, is_active=True).first()
         except Exception:
             request.tenant = None
 

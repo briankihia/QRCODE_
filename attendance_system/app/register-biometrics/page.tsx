@@ -18,7 +18,7 @@ export default function RegisterBiometrics() {
   const router = useRouter();
 
   useEffect(() => {
-    setIsNative(Capacitor.isNativePlatform());
+    setIsNative(Capacitor.isNativePlatform() || Capacitor.getPlatform() === 'android');
   }, []);
 
   const handleRegister = async () => {
@@ -28,7 +28,8 @@ export default function RegisterBiometrics() {
       console.log('Starting Biometric Hardware Key Registration...');
 
       // 1. NATIVE MOBILE APP PATH (Android Keystore & BiometricPrompt)
-      if (Capacitor.isNativePlatform()) {
+      const isMobile = Capacitor.isNativePlatform() || Capacitor.getPlatform() === 'android';
+      if (isMobile) {
         const biometry = await BiometricAuth.checkBiometry().catch(() => null);
         if (biometry && !biometry.isAvailable) {
           throw new Error('Biometric hardware is not available or no fingerprint is enrolled on this phone.');
@@ -130,7 +131,7 @@ export default function RegisterBiometrics() {
         <div className="text-center space-y-1.5">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#173F38]/60 border border-[#3ED6B8]/40 text-[#3ED6B8] font-mono text-[9px] uppercase tracking-widest">
             <Shield size={12} className="animate-pulse" />
-            1-STUDENT = 1-DEVICE BINDING
+            1-STUDENT = 1-DEVICE BINDING • v2.0
           </div>
           <h1 className="text-2xl font-black text-white">Register Device Fingerprint</h1>
           <p className="text-xs text-zinc-400">

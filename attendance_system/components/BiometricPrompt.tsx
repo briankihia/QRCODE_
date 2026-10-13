@@ -72,7 +72,8 @@ export default function BiometricPrompt({
 
         try {
             // 1. NATIVE MOBILE APP PATH (Capacitor & Android BiometricPrompt)
-            if (Capacitor.isNativePlatform()) {
+            const isMobile = Capacitor.isNativePlatform() || Capacitor.getPlatform() === 'android';
+            if (isMobile) {
                 await BiometricAuth.authenticate({
                     reason: 'Touch your fingerprint sensor to verify attendance',
                     cancelTitle: 'Cancel',

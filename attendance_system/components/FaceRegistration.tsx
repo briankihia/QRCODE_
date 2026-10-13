@@ -52,7 +52,7 @@ export default function FaceRegistration({ isOpen, onClose, onSuccess }: FaceReg
                 <DialogHeader>
                     <DialogTitle className="text-xl font-bold flex items-center gap-2">
                         {success ? "Registration Complete" : "Register Your Face"}
-                        {success && <BadgeCheck className="text-emerald-500" />}
+                        {success ? <BadgeCheck className="text-emerald-500" /> : <span className="text-[10px] text-emerald-400 font-mono px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30">v2.0 Direct AI</span>}
                     </DialogTitle>
                     <DialogDescription className="text-zinc-400">
                         {success

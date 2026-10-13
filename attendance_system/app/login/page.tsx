@@ -104,6 +104,9 @@ export default function LoginPage() {
           <p className="font-mono text-[10px] tracking-wider uppercase text-[#4B505A]">
             PROXIMITY &amp; BIOMETRIC CHECK-IN
           </p>
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono text-[9px] font-bold">
+            v2.0 • NATIVE BIOMETRIC SUITE
+          </div>
         </div>
 
         {/* Online Sign-In Form */}

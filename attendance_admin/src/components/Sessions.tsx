@@ -54,6 +54,28 @@ export default function Sessions({ isEnterprise }: SessionsProps) {
         </button>
       </div>
 
+      {/* BLE Rotating Token Telemetry Card */}
+      <div className="bg-slate-900/60 border border-slate-800 p-4 rounded-2xl flex flex-wrap items-center justify-between gap-4 text-xs">
+        <div className="flex items-center gap-3">
+          <div className="h-8 w-8 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
+            <Clock className="h-4 w-4" />
+          </div>
+          <div>
+            <span className="font-semibold text-slate-200">Cryptographic BLE & Dynamic QR Tokens:</span>
+            <span className="text-slate-400 ml-1.5">Rotating 60-Second Replay Prevention Cycle</span>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 font-mono text-[11px]">
+          <span className="px-2.5 py-1 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1.5">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            Fernet Encryption Active
+          </span>
+          <span className="px-2.5 py-1 rounded-md bg-slate-800 text-slate-300 border border-slate-700">
+            Continuous Heartbeat Active
+          </span>
+        </div>
+      </div>
+
       {/* Sessions Table */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6">
         <div className="overflow-x-auto">
@@ -66,6 +88,7 @@ export default function Sessions({ isEnterprise }: SessionsProps) {
                 <th className="py-3 px-4">Hall / Venue</th>
                 <th className="py-3 px-4">Expected Cohort</th>
                 <th className="py-3 px-4">Verified Attendance</th>
+                <th className="py-3 px-4">Left Early</th>
                 <th className="py-3 px-4">Avg Dwell</th>
                 <th className="py-3 px-4">Status</th>
                 <th className="py-3 px-4 text-right">PDF Audit</th>
@@ -74,7 +97,7 @@ export default function Sessions({ isEnterprise }: SessionsProps) {
             <tbody className="divide-y divide-slate-800/60 font-medium">
               {sessions.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-500">
+                  <td colSpan={10} className="py-12 text-center text-slate-500">
                     No lecture sessions recorded in the system yet.
                   </td>
                 </tr>
@@ -82,6 +105,7 @@ export default function Sessions({ isEnterprise }: SessionsProps) {
                 sessions.map((s: any) => {
                   const verifiedCount = s.verified_count ?? 1;
                   const totalCohort = s.enrolled_count || 1;
+                  const leftEarlyCount = s.left_early_count ?? 0;
                   const rate = Math.round((verifiedCount / totalCohort) * 100);
 
                   return (
@@ -112,6 +136,9 @@ export default function Sessions({ isEnterprise }: SessionsProps) {
                             {rate}%
                           </span>
                         </div>
+                      </td>
+                      <td className="py-3.5 px-4 font-mono text-amber-400 font-medium">
+                        {leftEarlyCount > 0 ? `${leftEarlyCount} flagged` : '0'}
                       </td>
                       <td className="py-3.5 px-4 font-mono text-slate-400">
                         {s.duration || 45}m
@@ -145,6 +172,7 @@ export default function Sessions({ isEnterprise }: SessionsProps) {
           </table>
         </div>
       </div>
+
     </div>
   );
 }

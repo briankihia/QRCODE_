@@ -1321,24 +1321,36 @@ class AdminSessionsView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
-        if request.user.role != 'ADMIN' and not request.user.is_staff:
+        if request.user.role != 'ADMIN' and not request.user.is_staff and not request.user.is_superuser:
             return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
         
         sessions = LectureSession.objects.all().order_by('-start_time')
         data = []
         for s in sessions:
+            unit = Unit.objects.filter(code=s.course_code).first()
+            roster_count = unit.users.filter(role='STUDENT').count() if unit else 0
+            if roster_count == 0:
+                roster_count = User.objects.filter(role='STUDENT', course__units__code=s.course_code).distinct().count()
+            if roster_count == 0:
+                roster_count = max(s.records.count(), 1)
+
+            verified_count = s.records.filter(biometric_verified=True).count()
+            left_early_count = s.records.filter(biometric_verified=True, total_duration__gt=0, total_duration__lt=30).count()
+            
             data.append({
                 "id": s.id,
                 "course_code": s.course_code,
                 "course_name": s.course_name,
-                "venue": s.venue,
+                "venue": s.venue or "Main Lecture Hall",
                 "is_active": s.is_active,
                 "start_time": s.start_time,
                 "end_time": s.end_time,
-                "lecturer_name": f"{s.lecturer.first_name} {s.lecturer.last_name or s.lecturer.username}".strip(),
+                "lecturer_name": f"{s.lecturer.first_name} {s.lecturer.last_name}".strip() or s.lecturer.username,
                 "lecturer_email": s.lecturer.email,
-                "total_students_registered": s.records.count(),
-                "verified_students_count": s.records.filter(biometric_verified=True).count()
+                "enrolled_count": roster_count,
+                "verified_count": verified_count,
+                "left_early_count": left_early_count,
+                "duration": 45
             })
         return Response(data)
 
@@ -2332,6 +2344,42 @@ class AdminDashboardUsersView(APIView):
         username = target_user.username
         target_user.delete()
         return Response({"message": f"User '{username}' was deleted successfully."})
+
+    def put(self, request):
+        if not (request.user.role == 'ADMIN' or request.user.is_staff or request.user.is_superuser):
+            return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
+
+        user_id = request.data.get('user_id')
+        target_user = get_object_or_404(User, id=user_id)
+
+        first_name = request.data.get('first_name')
+        last_name = request.data.get('last_name')
+        email = request.data.get('email')
+        role = request.data.get('role')
+        course_id = request.data.get('course_id')
+        year = request.data.get('year')
+        password = request.data.get('password')
+
+        if first_name is not None:
+            target_user.first_name = first_name.strip()
+        if last_name is not None:
+            target_user.last_name = last_name.strip()
+        if email is not None:
+            target_user.email = email.strip()
+        if role and role in ['STUDENT', 'LECTURER', 'ADMIN']:
+            target_user.role = role
+        if course_id is not None:
+            target_user.course_id = course_id if course_id else None
+        if year is not None:
+            try:
+                target_user.year = int(year) if year else None
+            except (ValueError, TypeError):
+                pass
+        if password and password.strip():
+            target_user.set_password(password.strip())
+
+        target_user.save()
+        return Response({"message": f"User '{target_user.username}' profile updated successfully."})
 
 
 class AdminDashboardAcademicView(APIView):

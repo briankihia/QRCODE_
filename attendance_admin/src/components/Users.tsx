@@ -9,12 +9,16 @@ import { adminFetch, AdminUser } from '../lib/api';
 interface UsersProps {
   currentUser: AdminUser;
   isEnterprise: boolean;
+  isPlatformSuperadmin?: boolean;
 }
 
-export default function Users({ currentUser, isEnterprise }: UsersProps) {
-  const [activeSubTab, setActiveSubTab] = useState<'students' | 'lecturers' | 'provision'>('students');
+export default function Users({ currentUser, isEnterprise, isPlatformSuperadmin = false }: UsersProps) {
+  const [activeSubTab, setActiveSubTab] = useState<'admins' | 'students' | 'lecturers' | 'provision'>(
+    isPlatformSuperadmin ? 'admins' : 'students'
+  );
   const [students, setStudents] = useState<any[]>([]);
   const [lecturers, setLecturers] = useState<any[]>([]);
+  const [tenantAdmins, setTenantAdmins] = useState<any[]>([]);
   const [courses, setCourses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
@@ -41,7 +45,7 @@ export default function Users({ currentUser, isEnterprise }: UsersProps) {
   const [editPassword, setEditPassword] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
-  const startEditUser = (u: any, defaultRole: 'STUDENT' | 'LECTURER') => {
+  const startEditUser = (u: any, defaultRole: 'STUDENT' | 'LECTURER' | 'ADMIN') => {
     setEditUser(u);
     const parts = (u.name || '').split(' ');
     setEditFirstName(parts[0] || '');
@@ -94,6 +98,7 @@ export default function Users({ currentUser, isEnterprise }: UsersProps) {
         const data = await res.json();
         setStudents(data.students || []);
         setLecturers(data.lecturers || []);
+        setTenantAdmins(data.tenant_admins || []);
       }
 
       const cRes = await adminFetch('/admin/academic/');
@@ -201,16 +206,36 @@ export default function Users({ currentUser, isEnterprise }: UsersProps) {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900/60 border border-slate-800 p-6 rounded-2xl backdrop-blur-md">
         <div>
-          <h2 className="text-xl font-bold text-slate-100">
-            {isEnterprise ? 'Personnel & Device Registry' : 'User & Device Security Registry'}
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-xl font-bold text-slate-100">
+              {isPlatformSuperadmin ? 'Global Identity & Device Security Directory' : (isEnterprise ? 'Personnel & Device Registry' : 'Campus User & Device Security Registry')}
+            </h2>
+            {isPlatformSuperadmin && (
+              <span className="text-[10px] font-semibold uppercase tracking-wider bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 px-2 py-0.5 rounded font-mono">
+                Platform Directory
+              </span>
+            )}
+          </div>
           <p className="text-xs text-slate-400 mt-0.5">
-            Hardware device ID unbinding, credential provisioning, and role administration
+            {isPlatformSuperadmin 
+              ? 'Multi-tenant administrator directory, cross-institutional hardware biometric bindings audit, and password overrides'
+              : 'Hardware device ID unbinding, credential provisioning, and role administration'}
           </p>
         </div>
 
         {/* Sub-tab pills */}
         <div className="flex items-center gap-1.5 bg-slate-950 p-1.5 rounded-xl border border-slate-800">
+          {isPlatformSuperadmin && (
+            <button
+              onClick={() => setActiveSubTab('admins')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center gap-2 ${
+                activeSubTab === 'admins' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <ShieldAlert className="h-3.5 w-3.5" />
+              Tenant Administrators ({tenantAdmins.length})
+            </button>
+          )}
           <button
             onClick={() => setActiveSubTab('students')}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center gap-2 ${
@@ -218,7 +243,7 @@ export default function Users({ currentUser, isEnterprise }: UsersProps) {
             }`}
           >
             <GraduationCap className="h-3.5 w-3.5" />
-            {isEnterprise ? 'Employees' : 'Students'} ({students.length})
+            {isEnterprise ? 'Employees' : (isPlatformSuperadmin ? 'Enrolled Students' : 'Students')} ({students.length})
           </button>
           <button
             onClick={() => setActiveSubTab('lecturers')}
@@ -227,17 +252,20 @@ export default function Users({ currentUser, isEnterprise }: UsersProps) {
             }`}
           >
             <Briefcase className="h-3.5 w-3.5" />
-            {isEnterprise ? 'Supervisors' : 'Lecturers'} ({lecturers.length})
+            {isEnterprise ? 'Supervisors' : (isPlatformSuperadmin ? 'Lecturers' : 'Lecturers')} ({lecturers.length})
           </button>
-          <button
-            onClick={() => setActiveSubTab('provision')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center gap-2 ${
-              activeSubTab === 'provision' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <UserPlus className="h-3.5 w-3.5" />
-            Provision User
-          </button>
+          {/* "Provision User" is strictly for Campus Admins or when drill-down into a tenant scope */}
+          {!isPlatformSuperadmin && (
+            <button
+              onClick={() => setActiveSubTab('provision')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center gap-2 ${
+                activeSubTab === 'provision' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              Enroll Campus User
+            </button>
+          )}
         </div>
       </div>
 
@@ -249,6 +277,87 @@ export default function Users({ currentUser, isEnterprise }: UsersProps) {
         }`}>
           {message.type === 'success' ? <CheckCircle className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
           <div>{message.text}</div>
+        </div>
+      )}
+
+      {/* Sub-view 0: Tenant Root Administrators (Platform Superadmin exclusive) */}
+      {activeSubTab === 'admins' && isPlatformSuperadmin && (
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-100">
+                Tenant Root Administrators
+              </h3>
+              <p className="text-xs text-slate-400">
+                Administrative accounts provisioned to govern institution tenant scopes (is_staff = True)
+              </p>
+            </div>
+            <button onClick={fetchUsers} className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300">
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-950/60 text-slate-400 uppercase tracking-wider text-[10px] border-b border-slate-800">
+                <tr>
+                  <th className="py-3 px-4">Admin Username</th>
+                  <th className="py-3 px-4">Full Name</th>
+                  <th className="py-3 px-4">Contact Email</th>
+                  <th className="py-3 px-4">System Role</th>
+                  <th className="py-3 px-4">Provisioned Date</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60 font-medium">
+                {tenantAdmins.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-slate-500">
+                      No tenant root administrators registered yet. Onboard tenants in Tenant Organizations.
+                    </td>
+                  </tr>
+                ) : (
+                  tenantAdmins.map((a: any) => (
+                    <tr key={a.id} className="hover:bg-slate-800/30 transition-colors">
+                      <td className="py-3 px-4 font-mono text-indigo-400 font-semibold">{a.username}</td>
+                      <td className="py-3 px-4 text-slate-100">{a.name}</td>
+                      <td className="py-3 px-4 text-slate-300">{a.email || '—'}</td>
+                      <td className="py-3 px-4">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+                          {a.role}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 font-mono text-slate-400">{a.date_joined}</td>
+                      <td className="py-3 px-4">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                          {a.is_active ? 'Active' : 'Suspended'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right space-x-2">
+                        <button
+                          onClick={() => startEditUser(a, 'ADMIN')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600 border border-indigo-500/30 text-indigo-300 hover:text-white transition-all text-xs font-semibold cursor-pointer"
+                          title="Override administrator password or update contact email"
+                        >
+                          <Edit3 className="h-3 w-3" />
+                          Override Credential
+                        </button>
+                        <button
+                          onClick={() => handleDeleteUser(a.id, a.username)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 transition-colors text-xs font-medium cursor-pointer"
+                          title="Deprovision tenant admin"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          Delete
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

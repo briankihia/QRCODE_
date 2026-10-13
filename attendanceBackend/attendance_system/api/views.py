@@ -2302,9 +2302,25 @@ class AdminDashboardUsersView(APIView):
                 "sessions_hosted": sess_count
             })
 
+        tenant_admins = []
+        if request.user.is_superuser:
+            admins_qs = User.objects.filter(is_staff=True).exclude(id=request.user.id).order_by('-date_joined')
+            for a in admins_qs:
+                tenant_admins.append({
+                    "id": a.id,
+                    "username": a.username,
+                    "name": a.get_full_name() or a.username,
+                    "email": a.email,
+                    "role": a.role,
+                    "is_active": a.is_active,
+                    "is_superuser": a.is_superuser,
+                    "date_joined": a.date_joined.strftime('%Y-%m-%d')
+                })
+
         return Response({
             "students": students,
-            "lecturers": lecturers
+            "lecturers": lecturers,
+            "tenant_admins": tenant_admins
         })
 
     def post(self, request):

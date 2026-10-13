@@ -287,8 +287,8 @@ export default function App() {
               }} 
             />
           )}
-          {activeTab === 'sessions' && <Sessions isEnterprise={isEnterprise} />}
-          {activeTab === 'users' && <UsersComponent currentUser={currentUser} isEnterprise={isEnterprise} />}
+          {activeTab === 'sessions' && <Sessions isEnterprise={isEnterprise} isPlatformSuperadmin={isPlatformSuperadmin} />}
+          {activeTab === 'users' && <UsersComponent currentUser={currentUser} isEnterprise={isEnterprise} isPlatformSuperadmin={isPlatformSuperadmin} />}
           {activeTab === 'academic' && <Academic />}
           {activeTab === 'risk' && <StudentsRisk />}
           {activeTab === 'security' && <Security />}

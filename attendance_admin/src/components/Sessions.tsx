@@ -4,9 +4,10 @@ import { adminFetch, getApiBaseUrl } from '../lib/api';
 
 interface SessionsProps {
   isEnterprise: boolean;
+  isPlatformSuperadmin?: boolean;
 }
 
-export default function Sessions({ isEnterprise }: SessionsProps) {
+export default function Sessions({ isEnterprise, isPlatformSuperadmin }: SessionsProps) {
   const [sessions, setSessions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 

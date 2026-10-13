@@ -12,26 +12,29 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const { login } = useAuth();
 
   useEffect(() => {
-    // Proactively purge any stale legacy localhost URLs from browser storage
+    // Proactively reset any stale legacy localhost/ngrok URLs to production Railway
     if (typeof window !== 'undefined') {
       const stored = localStorage.getItem('api_base_url');
-      if (stored && (stored.includes('localhost:8000') || stored.includes('127.0.0.1:8000'))) {
-        localStorage.removeItem('api_base_url');
+      if (!stored || stored.includes('localhost') || stored.includes('127.0.0.1') || stored.includes('ngrok')) {
+        localStorage.setItem('api_base_url', 'https://qrcodeattendance-production-bd24.up.railway.app');
         localStorage.removeItem('firebase_backend_resolved');
       }
     }
 
-    // Silently ensure the mobile app resolves the backend endpoint in the background
     ensureFirebaseBackend().catch(console.error);
   }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMessage(null);
     if (!username.trim() || !password) {
-      toast.error('Please enter your username and password');
+      const msg = 'Please enter your username and password';
+      setErrorMessage(msg);
+      toast.error(msg);
       return;
     }
 
@@ -62,7 +65,9 @@ export default function LoginPage() {
       toast.success(`Welcome back, ${user.first_name || user.username}!`);
     } catch (error: any) {
       console.error('[Login] Error:', error);
-      toast.error(error.message || 'Invalid username or password');
+      const msg = error.message || 'Invalid username or password';
+      setErrorMessage(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -153,6 +158,13 @@ export default function LoginPage() {
               </button>
             </div>
           </div>
+
+          {/* Error Message Alert */}
+          {errorMessage && (
+            <div className="p-3 rounded-xl bg-red-950/40 border border-red-800/60 text-red-200 text-xs font-mono text-center">
+              {errorMessage}
+            </div>
+          )}
 
           {/* 3. Submit Button */}
           <button

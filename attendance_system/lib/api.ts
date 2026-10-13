@@ -45,8 +45,15 @@ export async function apiRequest<T>(endpoint: string, options: RequestOptions = 
   const url = `${baseUrl}${endpoint}`;
   console.log(`[API] Requesting: ${url}`, config);
 
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15000);
+
   try {
-    let response = await fetch(url, config);
+    let response = await fetch(url, {
+      ...config,
+      signal: customConfig.signal || controller.signal,
+    });
+    clearTimeout(timeoutId);
     console.log(`[API] Response Status: ${response.status}`);
 
     if (response.status === 401 && typeof window !== 'undefined') {
@@ -118,8 +125,15 @@ export async function apiRequest<T>(endpoint: string, options: RequestOptions = 
     }
 
     return data;
-  } catch (error) {
+  } catch (error: any) {
+    clearTimeout(timeoutId);
     console.error('[API] Network or Parsing Error:', error);
+    if (error?.name === 'AbortError') {
+      throw new Error('Connection timed out. Please check your internet connection.');
+    }
+    if (error instanceof TypeError && error.message.includes('fetch')) {
+      throw new Error('Unable to connect to server. Please check your network connection.');
+    }
     throw error;
   }
 }

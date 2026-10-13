@@ -176,17 +176,24 @@ async function resolveBackendFromFirebase(): Promise<string | null> {
  * Checks memory cache -> localStorage ('api_base_url') -> DEFAULT_FALLBACK_URL.
  */
 export function getResolvedApiBaseUrl(): string {
-  if (cachedBaseUrl) return cachedBaseUrl;
+  if (cachedBaseUrl && !cachedBaseUrl.includes('localhost:8000') && !cachedBaseUrl.includes('127.0.0.1:8000')) {
+    return cachedBaseUrl;
+  }
 
   if (typeof window !== 'undefined') {
     const stored = localStorage.getItem('api_base_url');
-    if (stored && stored.trim().length > 0) {
+    // Clear out stale localhost:8000 so the app connects to the hosted Railway production backend
+    if (stored && (stored.includes('localhost:8000') || stored.includes('127.0.0.1:8000'))) {
+      localStorage.removeItem('api_base_url');
+      localStorage.removeItem('firebase_backend_resolved');
+    } else if (stored && stored.trim().length > 0) {
       cachedBaseUrl = stored.replace(/\/+$/, '');
       return cachedBaseUrl;
     }
   }
 
-  return DEFAULT_FALLBACK_URL.replace(/\/+$/, '');
+  cachedBaseUrl = DEFAULT_FALLBACK_URL.replace(/\/+$/, '');
+  return cachedBaseUrl;
 }
 
 /**

@@ -15,10 +15,17 @@ export default function LoginPage() {
   const { login } = useAuth();
 
   useEffect(() => {
-    // Silently ensure the mobile app resolves the backend endpoint in the background
-    if (isApkPlatform() || process.env.NEXT_PUBLIC_FORCE_FIREBASE) {
-      ensureFirebaseBackend().catch(console.error);
+    // Proactively purge any stale legacy localhost URLs from browser storage
+    if (typeof window !== 'undefined') {
+      const stored = localStorage.getItem('api_base_url');
+      if (stored && (stored.includes('localhost:8000') || stored.includes('127.0.0.1:8000'))) {
+        localStorage.removeItem('api_base_url');
+        localStorage.removeItem('firebase_backend_resolved');
+      }
     }
+
+    // Silently ensure the mobile app resolves the backend endpoint in the background
+    ensureFirebaseBackend().catch(console.error);
   }, []);
 
   const handleLogin = async (e: React.FormEvent) => {

@@ -712,7 +712,36 @@ class BiometricRegisterVerifyView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
-        # Retrieve latest valid challenge from DB
+        device_id = request.data.get('device_id')
+        if device_id:
+            # Enforce 1 Student = 1 Phone rule
+            if request.user.primary_device_id and request.user.primary_device_id != device_id:
+                return Response({
+                    "error": "Another phone is already bound to your student account. Please contact administration to reset your device."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            request.user.primary_device_id = device_id
+            request.user.credential_id = f"DEV_{device_id[:32]}"
+            
+            pub_key = request.data.get('public_key')
+            if pub_key:
+                request.user.public_key = pub_key.encode('utf-8')
+            
+            device_model = request.data.get('device_model', '')
+            if device_model and hasattr(request.user, 'device_model'):
+                request.user.device_model = device_model
+            request.user.save()
+
+            # Clean any pending challenge
+            BiometricChallenge.objects.filter(user=request.user).delete()
+
+            return Response({
+                "status": "REGISTERED",
+                "message": f"Hardware fingerprint and device bound successfully.",
+                "device_id": device_id
+            })
+
+        # Retrieve latest valid challenge from DB (WebAuthn fallback)
         challenge_obj = BiometricChallenge.objects.filter(
             user=request.user,
             expires_at__gt=datetime.datetime.now(datetime.timezone.utc)
@@ -745,15 +774,12 @@ class BiometricRegisterVerifyView(APIView):
              # Save to user
              user = request.user
              
-             # credential_id and public_key are bytes returned by verify_registration_challenge
-             # We store credential_id as a base64url encoded string in the CharField
              import base64
              
              if isinstance(cred_id, bytes):
                  encoded_id = base64.urlsafe_b64encode(cred_id).rstrip(b'=').decode('utf-8')
                  user.credential_id = encoded_id
              else:
-                 # Should not happen if verify returns bytes, but handle safe fallthrough
                  user.credential_id = str(cred_id)
 
              user.public_key = pub_key # BinaryField
@@ -773,8 +799,6 @@ class BiometricChallengeView(APIView):
     def get(self, request):
         options = generate_challenge(request.user)
         
-        # Convert options to JSON string, then back to dict to get the base64url encoded challenge
-        # This ensures we store the exact str format that the frontend receives
         options_json = options_to_json(options)
         options_dict = json.loads(options_json)
 
@@ -796,7 +820,55 @@ class BiometricVerifyView(APIView):
         if request.user.role != 'STUDENT':
              return Response({"error": "Only students can perform biometric verification"}, status=status.HTTP_403_FORBIDDEN)
 
-        # Retrieve latest valid challenge from DB
+        session_id = request.data.get('session_id')
+        if not session_id:
+             return Response({"error": "session_id required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        session = get_object_or_404(LectureSession, id=session_id)
+        record = get_object_or_404(AttendanceRecord, student=request.user, session=session)
+        
+        if not record.lecturer_scanned:
+             return Response({"error": "Lecturer has not scanned you yet"}, status=status.HTTP_400_BAD_REQUEST)
+
+        if record.biometric_verified:
+             return Response({"error": "Attendance already verified for this session."}, status=status.HTTP_400_BAD_REQUEST)
+
+        # 1. Native device hardware biometric verification
+        device_id = request.data.get('device_id')
+        if device_id:
+            if not request.user.primary_device_id:
+                return Response({"error": "No bound device found. Please register your fingerprint first."}, status=status.HTTP_400_BAD_REQUEST)
+            if request.user.primary_device_id != device_id:
+                log_security_incident(
+                    user=request.user,
+                    session=session,
+                    incident_type='DEVICE_MISMATCH',
+                    severity='HIGH',
+                    description=f"Check-in rejected: Device mismatch (Attempted: {device_id}, Registered: {request.user.primary_device_id})."
+                )
+                return Response({
+                    "error": "Device mismatch. Attendance verification must be completed on your registered personal device."
+                }, status=status.HTTP_403_FORBIDDEN)
+
+            record.biometric_verified = True
+            record.verification_method = 'FINGERPRINT'
+            record.save()
+
+            # Clean any pending challenge
+            BiometricChallenge.objects.filter(user=request.user).delete()
+
+            broadcast_dashboard_update(session.id, "STUDENT_VERIFIED", {
+                "student_id": request.user.id,
+                "username": request.user.username,
+                "first_name": request.user.first_name,
+                "last_name": request.user.last_name,
+                "verification_method": "FINGERPRINT",
+                "status": "verified",
+                "timestamp": record.timestamp.isoformat()
+            })
+            return Response({"status": "VERIFIED", "message": "Fingerprint verified successfully."})
+
+        # 2. WebAuthn fallback for web browser
         challenge_obj = BiometricChallenge.objects.filter(
             user=request.user,
             expires_at__gt=datetime.datetime.now(datetime.timezone.utc)
@@ -807,31 +879,15 @@ class BiometricVerifyView(APIView):
         
         challenge = challenge_obj.challenge
 
-        session_id = request.data.get('session_id')
         credential = request.data.get('credential', {})
-        
         credential_id = credential.get('id')
         response_data = credential.get('response', {})
         client_data_json = response_data.get('clientDataJSON')
         authenticator_data = response_data.get('authenticatorData')
         signature = response_data.get('signature')
 
-        if not all([credential_id, client_data_json, authenticator_data, signature, session_id]):
+        if not all([credential_id, client_data_json, authenticator_data, signature]):
              return Response({"error": "Missing WebAuthn parameters"}, status=status.HTTP_400_BAD_REQUEST)
-
-        # Check student scanned and not already verified
-        session = get_object_or_404(LectureSession, id=session_id)
-        record = get_object_or_404(AttendanceRecord, student=request.user, session=session)
-        
-        if not record.lecturer_scanned:
-             return Response({"error": "Lecturer has not scanned you yet"}, status=status.HTTP_400_BAD_REQUEST)
-
-        if record.biometric_verified:
-             return Response({"error": "Attendance already verified for this session."}, status=status.HTTP_400_BAD_REQUEST)
-
-        # Verify signature
-        if not request.user.public_key:
-             return Response({"error": "User has no registered biometric credential"}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
              verified = verify_challenge(request.user, credential_id, client_data_json, authenticator_data, signature, challenge)

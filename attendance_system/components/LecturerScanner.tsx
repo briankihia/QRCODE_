@@ -186,20 +186,61 @@ export default function LecturerScanner({
     }
   };
 
+  const [isClosing, setIsClosing] = useState(false);
+
+  // Gracefully stop camera before closing modal to prevent DOM race condition
+  const handleClose = async () => {
+    if (isClosing) return;
+    setIsClosing(true);
+    if (scannerRef.current) {
+      try {
+        if (scannerRef.current.isScanning) {
+          await scannerRef.current.stop();
+        }
+      } catch (e) {
+        console.warn('Camera stop on close warning:', e);
+      }
+      try {
+        scannerRef.current.clear();
+      } catch (e) {
+        console.warn('Scanner clear on close warning:', e);
+      }
+      scannerRef.current = null;
+    }
+    onClose();
+  };
+
   // Initial mount: Start Back Camera
   useEffect(() => {
+    let isMounted = true;
     const timer = setTimeout(() => {
-      startCamera('environment');
+      if (isMounted) {
+        startCamera('environment');
+      }
     }, 150);
 
     return () => {
+      isMounted = false;
       clearTimeout(timer);
-      if (scannerRef.current) {
-        if (scannerRef.current.isScanning) {
-          scannerRef.current.stop().catch((e) => console.warn('Scanner stop cleanup:', e));
-        }
-        scannerRef.current.clear().catch((e) => console.warn('Scanner clear cleanup:', e));
-        scannerRef.current = null;
+      const scanner = scannerRef.current;
+      scannerRef.current = null;
+      if (scanner) {
+        try {
+          if (scanner.isScanning) {
+            scanner
+              .stop()
+              .catch(() => {})
+              .finally(() => {
+                try {
+                  scanner.clear();
+                } catch {}
+              });
+          } else {
+            try {
+              scanner.clear();
+            } catch {}
+          }
+        } catch {}
       }
     };
   }, []);
@@ -223,7 +264,7 @@ export default function LecturerScanner({
           <button
             type="button"
             onClick={handleSwitchCamera}
-            disabled={isCameraStarting || isProcessing}
+            disabled={isCameraStarting || isProcessing || isClosing}
             title="Switch Camera (Back / Front)"
             className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#191C22] hover:bg-[#252830] text-zinc-300 hover:text-white border border-white/10 text-[10px] font-mono transition-all disabled:opacity-50"
           >
@@ -231,8 +272,10 @@ export default function LecturerScanner({
             <span>{facingMode === 'environment' ? 'Back Cam' : 'Front Cam'}</span>
           </button>
           <button
-            onClick={onClose}
-            className="text-zinc-400 hover:text-white p-1 rounded-lg hover:bg-[#191C22] transition-colors"
+            type="button"
+            onClick={handleClose}
+            disabled={isClosing}
+            className="text-zinc-400 hover:text-white p-1 rounded-lg hover:bg-[#191C22] transition-colors disabled:opacity-50"
           >
             <X size={18} />
           </button>
@@ -315,11 +358,12 @@ export default function LecturerScanner({
           </Button>
           <Button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
+            disabled={isClosing}
             variant="outline"
-            className="h-10 px-4 border-[#1C1F25] bg-[#191C22] hover:bg-[#1C1F25] text-zinc-400 hover:text-white text-xs rounded-xl"
+            className="h-10 px-4 border-[#1C1F25] bg-[#191C22] hover:bg-[#1C1F25] text-zinc-400 hover:text-white text-xs rounded-xl disabled:opacity-50"
           >
-            Close
+            {isClosing ? 'Closing...' : 'Close'}
           </Button>
         </div>
       </div>

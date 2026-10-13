@@ -5,6 +5,9 @@ import { get } from '@github/webauthn-json';
 import { apiRequest, endpoints } from '@/lib/api';
 import { Fingerprint, CheckCircle, ShieldAlert, Camera, ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
+import { Capacitor } from '@capacitor/core';
+import { BiometricAuth } from '@aparajita/capacitor-biometric-auth';
+import { Device } from '@capacitor/device';
 import FaceScanner from './FaceScanner';
 
 interface BiometricPromptProps {
@@ -67,14 +70,39 @@ export default function BiometricPrompt({
         setErrorMessage('');
         setIsProcessing(true);
 
-        if (typeof window !== 'undefined' && !window.isSecureContext) {
-            setView('ERROR');
-            setErrorMessage('Security Error: Biometrics require an HTTPS connection.');
-            setIsProcessing(false);
-            return;
-        }
-
         try {
+            // 1. NATIVE MOBILE APP PATH (Capacitor & Android BiometricPrompt)
+            if (Capacitor.isNativePlatform()) {
+                await BiometricAuth.authenticate({
+                    reason: 'Touch your fingerprint sensor to verify attendance',
+                    cancelTitle: 'Cancel',
+                    allowDeviceCredential: false,
+                });
+
+                const deviceIdInfo = await Device.getId();
+                setView('VERIFYING');
+
+                await apiRequest(endpoints.biometricVerify, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        session_id: sessionId,
+                        device_id: deviceIdInfo.identifier,
+                    }),
+                    credentials: 'include',
+                });
+
+                handleSuccess();
+                return;
+            }
+
+            // 2. WEB BROWSER PATH (WebAuthn Passkey)
+            if (typeof window !== 'undefined' && !window.isSecureContext) {
+                setView('ERROR');
+                setErrorMessage('Security Error: Biometrics require an HTTPS connection.');
+                setIsProcessing(false);
+                return;
+            }
+
             const challengeOptions = await apiRequest<any>(endpoints.biometricChallenge, {
                 credentials: 'include',
             });

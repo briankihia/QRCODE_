@@ -1,8 +1,7 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
-import * as faceapi from 'face-api.js';
-import { Camera, Loader2, AlertCircle } from 'lucide-react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { Camera, Loader2, AlertCircle, RefreshCw, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 interface FaceScannerProps {
@@ -11,52 +10,33 @@ interface FaceScannerProps {
     label?: string;
 }
 
-export default function FaceScanner({ onCapture, isProcessing = false, label = "Position your face in the frame" }: FaceScannerProps) {
+export default function FaceScanner({
+    onCapture,
+    isProcessing = false,
+    label = "Position your face inside the reticle"
+}: FaceScannerProps) {
     const videoRef = useRef<HTMLVideoElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const [isModelsLoaded, setIsModelsLoaded] = useState(false);
     const [isCameraReady, setIsCameraReady] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-    const [detection, setDetection] = useState<any>(null);
+    const [cameraError, setCameraError] = useState<string | null>(null);
+    const [hasCaptured, setHasCaptured] = useState(false);
 
-    useEffect(() => {
-        const loadModels = async () => {
-            try {
-                const MODEL_URL = '/models';
-                await Promise.all([
-                    faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
-                    faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
-                ]);
-                setIsModelsLoaded(true);
-            } catch (err) {
-                console.error("Failed to load face-api models:", err);
-                setError("Failed to load recognition models. Please ensure models are in /public/models");
-            }
-        };
-
-        loadModels();
-        startVideo();
-
-        return () => {
-            stopVideo();
-        };
-    }, []);
-
-    const startVideo = async () => {
+    // Start Front-Facing Video Stream
+    const startVideo = useCallback(async () => {
+        setCameraError(null);
         try {
             const stream = await navigator.mediaDevices.getUserMedia({
                 video: {
                     width: { ideal: 640 },
-                    height: { ideal: 480 },
+                    height: { ideal: 640 },
                     facingMode: "user"
                 }
             });
+
             if (videoRef.current) {
                 videoRef.current.srcObject = stream;
-                // Wait for video to be ready before playing
                 videoRef.current.onloadedmetadata = () => {
                     videoRef.current?.play().catch(err => {
-                        // Silence AbortError or other playback interruptions
                         if (err.name !== 'AbortError') {
                             console.warn("Video playback interrupted:", err);
                         }
@@ -64,113 +44,143 @@ export default function FaceScanner({ onCapture, isProcessing = false, label = "
                 };
                 setIsCameraReady(true);
             }
-        } catch (err) {
-            console.error("Error accessing camera:", err);
-            setError("Could not access camera. Please check permissions.");
+        } catch (err: any) {
+            console.error("Camera access error:", err);
+            setCameraError(
+                err?.message?.includes('Permission') 
+                    ? "Camera permission denied. Please allow camera access in your device settings." 
+                    : "Could not access front camera. Please verify device permissions."
+            );
         }
-    };
+    }, []);
 
-    const stopVideo = () => {
+    const stopVideo = useCallback(() => {
         if (videoRef.current && videoRef.current.srcObject) {
             const stream = videoRef.current.srcObject as MediaStream;
             stream.getTracks().forEach(track => track.stop());
+            videoRef.current.srcObject = null;
         }
-    };
+    }, []);
 
     useEffect(() => {
-        let intervalId: any;
-        if (isModelsLoaded && isCameraReady && videoRef.current) {
-            intervalId = setInterval(async () => {
-                if (!videoRef.current) return;
-                const detections = await faceapi.detectSingleFace(
-                    videoRef.current,
-                    new faceapi.TinyFaceDetectorOptions()
-                ).withFaceLandmarks();
-
-                setDetection(detections);
-            }, 200);
-        }
-        return () => clearInterval(intervalId);
-    }, [isModelsLoaded, isCameraReady]);
+        startVideo();
+        return () => {
+            stopVideo();
+        };
+    }, [startVideo, stopVideo]);
 
     const captureImage = () => {
-        if (!videoRef.current || !canvasRef.current || !detection) return;
+        if (!videoRef.current || !canvasRef.current || isProcessing) return;
 
         const canvas = canvasRef.current;
         const video = videoRef.current;
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
+
+        const width = video.videoWidth || 640;
+        const height = video.videoHeight || 640;
+        canvas.width = width;
+        canvas.height = height;
 
         const ctx = canvas.getContext('2d');
         if (ctx) {
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-            const base64Image = canvas.toDataURL('image/jpeg', 0.8);
+            // Draw current video frame to canvas
+            ctx.drawImage(video, 0, 0, width, height);
+            const base64Image = canvas.toDataURL('image/jpeg', 0.9);
+            setHasCaptured(true);
             onCapture(base64Image);
         }
     };
 
-    if (error) {
+    if (cameraError) {
         return (
-            <div className="flex flex-col items-center justify-center p-8 bg-red-50 rounded-xl border border-red-200 text-red-700">
-                <AlertCircle className="w-12 h-12 mb-4" />
-                <p className="text-center font-medium">{error}</p>
-                <Button variant="outline" className="mt-4" onClick={() => window.location.reload()}>
-                    Retry
+            <div className="flex flex-col items-center justify-center p-6 bg-rose-500/10 rounded-2xl border border-rose-500/20 text-rose-300 text-center space-y-3">
+                <AlertCircle className="w-10 h-10 text-rose-400" />
+                <p className="text-xs font-mono leading-relaxed">{cameraError}</p>
+                <Button
+                    size="sm"
+                    variant="outline"
+                    className="border-rose-500/30 text-rose-300 bg-rose-950/30 hover:bg-rose-900/40 text-xs rounded-xl"
+                    onClick={() => startVideo()}
+                >
+                    <RefreshCw size={14} className="mr-1.5" />
+                    Retry Camera
                 </Button>
             </div>
         );
     }
 
     return (
-        <div className="relative w-full max-w-sm mx-auto overflow-hidden rounded-2xl bg-zinc-900 border border-zinc-800 shadow-xl">
-            <div className="aspect-square relative">
+        <div className="relative w-full max-w-sm mx-auto overflow-hidden rounded-2xl bg-[#0A0B0D] border border-[#1C1F25] shadow-2xl hud-frame">
+            <div className="hud-frame-tl" />
+            <div className="hud-frame-tr" />
+            <div className="hud-frame-bl" />
+            <div className="hud-frame-br" />
+
+            {/* Viewfinder Aspect Box */}
+            <div className="aspect-square relative overflow-hidden bg-black flex items-center justify-center">
                 <video
                     ref={videoRef}
                     muted
                     playsInline
-                    className="w-full h-full object-cover grayscale-[0.3]"
+                    className="w-full h-full object-cover scale-x-[-1]"
                 />
 
-                {/* Detection Overlay */}
-                {!detection && isCameraReady && (
-                    <div className="absolute inset-0 flex items-center justify-center border-2 border-dashed border-zinc-700 m-8 rounded-full animate-pulse">
-                        <p className="text-zinc-500 text-sm font-medium">Align Face</p>
+                {/* Biometric Oval Face Guide Reticle */}
+                {isCameraReady && (
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                        <div className="w-52 h-64 border-2 border-dashed border-[#3ED6B8]/50 rounded-[50%] relative animate-pulse flex items-center justify-center shadow-[0_0_20px_rgba(62,214,184,0.15)]">
+                            <div className="absolute top-0 w-8 h-1 bg-[#3ED6B8] rounded-full" />
+                            <div className="absolute bottom-0 w-8 h-1 bg-[#3ED6B8] rounded-full" />
+                            <div className="absolute left-0 h-8 w-1 bg-[#3ED6B8] rounded-full" />
+                            <div className="absolute right-0 h-8 w-1 bg-[#3ED6B8] rounded-full" />
+                        </div>
+                        <span className="font-mono text-[10px] text-[#3ED6B8] uppercase tracking-widest mt-2 font-bold bg-[#0A0B0D]/80 px-2 py-0.5 rounded border border-[#3ED6B8]/30">
+                            BIOMETRIC FRAME
+                        </span>
                     </div>
                 )}
 
-                {detection && (
-                    <div className="absolute inset-0 border-4 border-emerald-500/50 m-12 rounded-3xl pointer-events-none">
-                        <div className="absolute -top-1 -left-1 w-6 h-6 border-t-4 border-l-4 border-emerald-400"></div>
-                        <div className="absolute -top-1 -right-1 w-6 h-6 border-t-4 border-r-4 border-emerald-400"></div>
-                        <div className="absolute -bottom-1 -left-1 w-6 h-6 border-b-4 border-l-4 border-emerald-400"></div>
-                        <div className="absolute -bottom-1 -right-1 w-6 h-6 border-b-4 border-r-4 border-emerald-400"></div>
+                {/* Loading Stream Overlay */}
+                {!isCameraReady && (
+                    <div className="absolute inset-0 bg-[#0A0B0D] flex flex-col items-center justify-center gap-2">
+                        <Loader2 className="w-8 h-8 text-[#5B6EF5] animate-spin" />
+                        <span className="font-mono text-xs text-zinc-400">
+                            Initializing Front Camera...
+                        </span>
                     </div>
                 )}
 
-                {!isModelsLoaded && (
-                    <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center backdrop-blur-sm">
-                        <Loader2 className="w-8 h-8 text-indigo-500 animate-spin mb-2" />
-                        <p className="text-white text-xs font-medium">Initializing AI...</p>
+                {/* Processing In-Flight Overlay */}
+                {isProcessing && (
+                    <div className="absolute inset-0 bg-[#0A0B0D]/85 backdrop-blur-sm flex flex-col items-center justify-center gap-2 z-20 animate-in fade-in">
+                        <div className="w-14 h-14 rounded-full bg-[#173F38] border border-[#3ED6B8] flex items-center justify-center text-[#3ED6B8] shadow-[0_0_20px_#3ED6B8] animate-pulse">
+                            <CheckCircle2 size={28} />
+                        </div>
+                        <span className="font-mono text-xs font-bold text-[#3ED6B8] tracking-widest uppercase">
+                            Analyzing Signature...
+                        </span>
                     </div>
                 )}
             </div>
 
-            <div className="p-4 bg-zinc-950/80 backdrop-blur-md border-t border-zinc-800">
-                <p className="text-center text-zinc-400 text-xs mb-3 font-medium uppercase tracking-wider">{label}</p>
+            {/* Bottom Controls */}
+            <div className="p-4 bg-[#131519] border-t border-[#1C1F25] space-y-3">
+                <p className="text-center text-zinc-400 text-[11px] font-mono tracking-wide">
+                    {label}
+                </p>
                 <Button
                     onClick={captureImage}
-                    disabled={!detection || isProcessing}
-                    className="w-full h-12 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl transition-all active:scale-95 disabled:opacity-50 disabled:grayscale"
+                    disabled={!isCameraReady || isProcessing}
+                    className="w-full h-12 bg-[#5B6EF5] hover:bg-[#4C5FD8] text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-[0_0_15px_rgba(91,110,245,0.35)] transition-all active:scale-[0.98] disabled:opacity-40"
                 >
                     {isProcessing ? (
                         <>
-                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                            Verifying...
+                            <Loader2 className="h-4 w-4 animate-spin text-white" />
+                            <span>Verifying Face Biometrics...</span>
                         </>
                     ) : (
                         <>
-                            <Camera className="mr-2 h-5 w-5" />
-                            Capture & Verify
+                            <Camera className="h-4 w-4 text-white" />
+                            <span>Capture & Register Face</span>
                         </>
                     )}
                 </Button>

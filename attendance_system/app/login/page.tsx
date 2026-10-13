@@ -3,9 +3,9 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { apiRequest, endpoints } from '@/lib/api';
-import { isApkPlatform, ensureFirebaseBackend } from '@/lib/firebaseBackend';
+import { ensureFirebaseBackend } from '@/lib/firebaseBackend';
 import { toast } from 'sonner';
-import { ShieldCheck, Lock, User, RefreshCw, Eye, EyeOff, ArrowRight } from 'lucide-react';
+import { RefreshCw, Eye, EyeOff } from 'lucide-react';
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
@@ -69,114 +69,108 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#0A0B0E] text-[#F1F5FA] flex flex-col justify-between p-6 pt-12 pb-8 selection:bg-indigo-500/20">
-      {/* Ambient background glow */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden">
-        <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-96 h-96 bg-indigo-600/15 rounded-full blur-[100px]" />
-        <div className="absolute top-1/3 -right-32 w-80 h-80 bg-emerald-500/10 rounded-full blur-[100px]" />
-      </div>
-
-      {/* Main Form Container */}
-      <div className="relative z-10 w-full max-w-sm mx-auto flex-1 flex flex-col justify-center">
-        {/* App Branding Header */}
-        <div className="mb-8">
-          <div className="h-14 w-14 rounded-2xl bg-gradient-to-tr from-indigo-600 to-indigo-500 p-0.5 shadow-lg shadow-indigo-600/30 mb-5 flex items-center justify-center">
-            <div className="h-full w-full bg-[#0E1017] rounded-[14px] flex items-center justify-center text-indigo-400">
-              <ShieldCheck className="h-7 w-7 text-indigo-400" />
-            </div>
+    <div className="min-h-screen w-full bg-[#0A0B0D] text-[#F2F3EF] flex items-center justify-center px-4 py-8 selection:bg-[#5B6EF5]/20 selection:text-[#5B6EF5]">
+      {/* Centered Login Card Container */}
+      <div className="w-full max-w-md p-7 rounded-[18px] bg-[#131519] border border-[#1C1F25] shadow-2xl space-y-6">
+        
+        {/* Brand Header */}
+        <div className="flex flex-col items-center text-center space-y-2">
+          {/* Brand Icon Container */}
+          <div className="w-12 h-12 rounded-xl bg-[#2B3163] border border-[#34397A] shadow-md mb-1 flex items-center justify-center">
+            <svg
+              className="w-6 h-6"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#8C97FF"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M6.5 6.5l11 11L12 22V2l5.5 5.5-11 11" />
+            </svg>
           </div>
 
-          <h1 className="text-2xl font-bold tracking-tight text-white mb-1.5">
-            Welcome to Attenda
+          {/* App Name */}
+          <h1 className="text-2xl font-bold tracking-tight text-[#F2F3EF]">
+            Attenda
           </h1>
-          <p className="text-xs text-zinc-400 leading-relaxed">
-            Enter your registration number or faculty ID to sign in to your attendance session.
+
+          {/* Subtitle / Sub-Header */}
+          <p className="font-mono text-[10px] tracking-wider uppercase text-[#4B505A]">
+            PROXIMITY &amp; BIOMETRIC CHECK-IN
           </p>
         </div>
 
-        {/* Login Form */}
-        <form onSubmit={handleLogin} className="space-y-4">
-          <div>
+        {/* Online Sign-In Form */}
+        <form onSubmit={handleLogin} className="space-y-4 pt-1">
+          {/* 1. Username Field */}
+          <div className="space-y-1.5">
             <label
               htmlFor="username"
-              className="block text-[11px] font-semibold text-zinc-400 mb-2 uppercase tracking-wider"
+              className="block font-mono text-xs text-[#8A8F99]"
             >
-              Username / Registration No
+              Username
             </label>
-            <div className="relative">
-              <User className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
-              <input
-                id="username"
-                type="text"
-                autoCapitalize="none"
-                autoCorrect="off"
-                placeholder="e.g. logan or prof_x"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                required
-                className="w-full h-13 bg-[#13151D] border border-zinc-800 focus:border-indigo-500 rounded-xl pl-11 pr-4 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:ring-1 focus:ring-indigo-500 transition-colors"
-              />
-            </div>
+            <input
+              id="username"
+              type="text"
+              autoCapitalize="none"
+              autoCorrect="off"
+              placeholder="e.g. testuser"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              required
+              className="w-full h-11 bg-[#191C22] border border-[#24272E] focus:border-[#5B6EF5] focus:outline-none focus:ring-1 focus:ring-[#5B6EF5] rounded-xl px-3 py-2 text-sm text-[#F2F3EF] placeholder-[#4B505A] transition-colors"
+            />
           </div>
 
-          <div>
+          {/* 2. Password Field */}
+          <div className="space-y-1.5">
             <label
               htmlFor="password"
-              className="block text-[11px] font-semibold text-zinc-400 mb-2 uppercase tracking-wider"
+              className="block font-mono text-xs text-[#8A8F99]"
             >
               Password
             </label>
             <div className="relative">
-              <Lock className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
               <input
                 id="password"
                 type={showPassword ? 'text' : 'password'}
-                placeholder="••••••••••••"
+                placeholder="••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
-                className="w-full h-13 bg-[#13151D] border border-zinc-800 focus:border-indigo-500 rounded-xl pl-11 pr-11 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:ring-1 focus:ring-indigo-500 transition-colors"
+                className="w-full h-11 bg-[#191C22] border border-[#24272E] focus:border-[#5B6EF5] focus:outline-none focus:ring-1 focus:ring-[#5B6EF5] rounded-xl px-3 py-2 pr-10 text-sm text-[#F2F3EF] placeholder-[#4B505A] transition-colors"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 p-1 transition-colors"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8A8F99] hover:text-[#F2F3EF] p-1 transition-colors cursor-pointer"
                 tabIndex={-1}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
           </div>
 
+          {/* 3. Submit Button */}
           <button
             type="submit"
             disabled={loading}
-            className="w-full h-13 bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] disabled:opacity-50 text-white font-semibold rounded-xl text-sm shadow-lg shadow-indigo-600/25 transition-all flex items-center justify-center gap-2 mt-2 cursor-pointer"
+            className="w-full h-11 mt-2 bg-[#5B6EF5] hover:bg-[#5B6EF5]/90 active:scale-95 disabled:opacity-50 disabled:pointer-events-none text-white font-semibold rounded-xl text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
           >
             {loading ? (
               <>
-                <RefreshCw className="h-4 w-4 animate-spin" />
-                <span>Signing In...</span>
+                <RefreshCw className="h-4 w-4 animate-spin text-white" />
+                <span>Authenticating...</span>
               </>
             ) : (
-              <>
-                <span>Sign In to Mobile Session</span>
-                <ArrowRight className="h-4 w-4" />
-              </>
+              <span>Sign In</span>
             )}
           </button>
         </form>
-      </div>
 
-      {/* Security & System Trust Footer */}
-      <div className="relative z-10 w-full max-w-sm mx-auto text-center pt-6">
-        <div className="flex items-center justify-center gap-1.5 text-[11px] text-zinc-500">
-          <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-          <span>Biometric Hardware Binding · Encrypted BLE QR</span>
-        </div>
-        <p className="text-[10px] text-zinc-600 mt-1 font-mono">
-          Attenda Mobile v2.4
-        </p>
       </div>
     </div>
   );

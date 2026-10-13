@@ -1,8 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Building2, Plus, ShieldCheck, UserCheck, RefreshCw, CheckCircle, AlertCircle, Layers } from 'lucide-react';
+import { Building2, Plus, ShieldCheck, UserCheck, RefreshCw, CheckCircle, AlertCircle, Layers, Eye, Power } from 'lucide-react';
 import { adminFetch } from '../lib/api';
 
-export default function Tenants() {
+interface TenantsProps {
+  onImpersonate?: (tenant: any) => void;
+}
+
+export default function Tenants({ onImpersonate }: TenantsProps) {
   const [tenants, setTenants] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -67,6 +71,24 @@ export default function Tenants() {
       setMessage({ text: err.message, type: 'error' });
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleToggleStatus = async (tenantId: number, currentActive: boolean) => {
+    try {
+      const res = await adminFetch('/admin/tenants/', {
+        method: 'PATCH',
+        body: JSON.stringify({ tenant_id: tenantId, is_active: !currentActive })
+      });
+      const json = await res.json();
+      if (res.ok) {
+        setMessage({ text: json.message || 'Tenant status updated', type: 'success' });
+        fetchTenants();
+      } else {
+        setMessage({ text: json.error || 'Failed to update status', type: 'error' });
+      }
+    } catch (e: any) {
+      setMessage({ text: e.message || 'Error updating tenant', type: 'error' });
     }
   };
 
@@ -220,7 +242,7 @@ export default function Tenants() {
         <div className="flex items-center justify-between mb-4">
           <div>
             <h3 className="text-sm font-bold text-slate-100">Active Institutional Environments</h3>
-            <p className="text-xs text-slate-400">Auditing active tenants and global platform allocation</p>
+            <p className="text-xs text-slate-400">Auditing active tenants, global platform allocation and drill-down access</p>
           </div>
           <button
             onClick={fetchTenants}
@@ -242,31 +264,65 @@ export default function Tenants() {
                 <th className="py-3 px-4">Lecturers</th>
                 <th className="py-3 px-4">Sessions</th>
                 <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60 font-medium">
               {tenants.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-500">
+                  <td colSpan={8} className="py-8 text-center text-slate-500">
                     No custom tenants provisioned yet. Operating on Global Default Realm.
                   </td>
                 </tr>
               ) : (
-                tenants.map((t: any) => (
-                  <tr key={t.id} className="hover:bg-slate-800/30 transition-colors">
-                    <td className="py-3 px-4 font-mono text-slate-400">TNT-{String(t.id).padStart(3, '0')}</td>
-                    <td className="py-3 px-4 text-slate-100 font-semibold">{t.name}</td>
-                    <td className="py-3 px-4 font-mono text-indigo-400">{t.subdomain}.attenda.com</td>
-                    <td className="py-3 px-4 text-slate-300">{t.student_count}</td>
-                    <td className="py-3 px-4 text-slate-300">{t.lecturer_count}</td>
-                    <td className="py-3 px-4 text-slate-300">{t.session_count}</td>
-                    <td className="py-3 px-4">
-                      <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                        {t.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))
+                tenants.map((t: any) => {
+                  const isActive = t.status === 'Active';
+                  return (
+                    <tr key={t.id} className="hover:bg-slate-800/30 transition-colors">
+                      <td className="py-3 px-4 font-mono text-slate-400">TNT-{String(t.id).padStart(3, '0')}</td>
+                      <td className="py-3 px-4 text-slate-100 font-semibold">{t.name}</td>
+                      <td className="py-3 px-4 font-mono text-indigo-400">{t.subdomain}.attenda.com</td>
+                      <td className="py-3 px-4 text-slate-300">{t.student_count}</td>
+                      <td className="py-3 px-4 text-slate-300">{t.lecturer_count}</td>
+                      <td className="py-3 px-4 text-slate-300">{t.session_count}</td>
+                      <td className="py-3 px-4">
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold ${
+                          isActive 
+                            ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' 
+                            : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
+                        }`}>
+                          {t.status}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onImpersonate?.(t)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600 border border-indigo-500/30 text-indigo-300 hover:text-white transition-all text-xs font-semibold cursor-pointer shadow-sm"
+                            title={`Drill down & view dashboard as ${t.name}`}
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            View As
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStatus(t.id, isActive)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition-colors cursor-pointer ${
+                              isActive
+                                ? 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border-rose-500/30'
+                                : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                            }`}
+                            title={isActive ? 'Suspend tenant access' : 'Activate tenant access'}
+                          >
+                            <Power className="h-3 w-3" />
+                            {isActive ? 'Suspend' : 'Activate'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

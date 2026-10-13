@@ -2236,6 +2236,27 @@ class AdminDashboardTenantsView(APIView):
             }
         }, status=status.HTTP_201_CREATED)
 
+    def patch(self, request):
+        if not request.user.is_superuser:
+            return Response({"error": "Platform Superuser privileges required"}, status=status.HTTP_403_FORBIDDEN)
+        tenant_id = request.data.get('tenant_id')
+        if not tenant_id:
+            return Response({"error": "tenant_id is required"}, status=status.HTTP_400_BAD_REQUEST)
+        tenant = get_object_or_404(Tenant, id=tenant_id)
+        if 'is_active' in request.data:
+            tenant.is_active = bool(request.data['is_active'])
+            tenant.save()
+        return Response({
+            "message": f"Tenant '{tenant.name}' status updated to {'Active' if tenant.is_active else 'Suspended'}",
+            "tenant": {
+                "id": tenant.id,
+                "name": tenant.name,
+                "subdomain": tenant.subdomain,
+                "is_active": tenant.is_active,
+                "status": "Active" if tenant.is_active else "Suspended"
+            }
+        })
+
 
 class AdminDashboardUsersView(APIView):
     """

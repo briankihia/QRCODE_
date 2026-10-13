@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   BarChart3, Building2, Calendar, Users, GraduationCap, 
   ShieldAlert, BrainCircuit, AlertTriangle, LogOut, Radio, 
-  QrCode, ShieldCheck, Activity, Layers
+  QrCode, ShieldCheck, Activity, Layers, Eye, ArrowLeft
 } from 'lucide-react';
 import { getStoredUser, clearAdminAuth, AdminUser, adminFetch } from './lib/api';
 import Login from './components/Login';
@@ -17,6 +17,13 @@ import StudentsRisk from './components/StudentsRisk';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<AdminUser | null>(getStoredUser());
+  const [impersonatedTenant, setImpersonatedTenant] = useState<{ id: number; name: string; subdomain: string } | null>(() => {
+    const savedTenant = localStorage.getItem('admin_tenant');
+    if (savedTenant) {
+      return { id: 0, name: savedTenant.toUpperCase(), subdomain: savedTenant };
+    }
+    return null;
+  });
   const [activeTab, setActiveTab] = useState<string>('overview');
   const [inProgressCount, setInProgressCount] = useState<number>(0);
   const [lastSyncSeconds, setLastSyncSeconds] = useState<number>(3);
@@ -51,13 +58,14 @@ export default function App() {
       clearInterval(pollInterval);
       clearInterval(ticker);
     };
-  }, [currentUser]);
+  }, [currentUser, impersonatedTenant]);
 
   if (!currentUser) {
     return <Login onLoginSuccess={(u) => setCurrentUser(u)} />;
   }
 
   const isSuperuser = Boolean(currentUser.is_superuser || currentUser.username === 'admin');
+  const isPlatformSuperadmin = isSuperuser && !impersonatedTenant;
   const isEnterprise = currentUser.tenant_type === 'ENTERPRISE';
 
   // Admin Initials for Profile Pill
@@ -68,51 +76,53 @@ export default function App() {
 
   const handleLogout = () => {
     clearAdminAuth();
+    setImpersonatedTenant(null);
     setCurrentUser(null);
   };
 
   // Nav Items configured per Role & Tenant Visibility Matrix
+  // Superadmin has high-level governance; Campus specific curriculum only appears in Impersonation / Campus Admin mode
   const navItems = [
     {
       id: 'overview',
-      label: isSuperuser ? 'Global Overview' : (isEnterprise ? 'Shift Console' : 'Overview'),
+      label: isPlatformSuperadmin ? 'Global Overview' : (isEnterprise ? 'Shift Console' : 'Campus Overview'),
       icon: BarChart3,
       show: true,
     },
     {
       id: 'tenants',
-      label: 'Manage Tenants',
+      label: 'Tenant Organizations',
       icon: Building2,
-      show: isSuperuser, // EXCLUSIVE to superusers
+      show: isPlatformSuperadmin, // Only shown in Platform Superadmin mode
       badge: 'Superuser'
-    },
-    {
-      id: 'sessions',
-      label: isEnterprise ? 'Shifts & Meetings' : 'Sessions (Lectures)',
-      icon: Calendar,
-      show: true,
-    },
-    {
-      id: 'users',
-      label: isEnterprise ? 'Personnel Registry' : 'User Registry',
-      icon: Users,
-      show: true,
     },
     {
       id: 'academic',
       label: isEnterprise ? 'Org Structure' : 'Academic Structure',
       icon: GraduationCap,
-      show: true,
+      show: !isPlatformSuperadmin, // Campus curriculum only visible when inspecting a tenant or for tenant admin
     },
     {
       id: 'risk',
       label: isEnterprise ? 'Attendance Risk' : 'Students At Risk',
       icon: AlertTriangle,
+      show: !isPlatformSuperadmin, // Campus academic warning only visible when inspecting a tenant or for tenant admin
+    },
+    {
+      id: 'sessions',
+      label: isPlatformSuperadmin ? 'Live Sessions & Concurrency' : (isEnterprise ? 'Shifts & Meetings' : 'Sessions (Lectures)'),
+      icon: Calendar,
+      show: true,
+    },
+    {
+      id: 'users',
+      label: isPlatformSuperadmin ? 'Global User Directory' : (isEnterprise ? 'Personnel Registry' : 'User Registry'),
+      icon: Users,
       show: true,
     },
     {
       id: 'security',
-      label: 'Security & Integrity',
+      label: isPlatformSuperadmin ? 'Security & Fraud Radar' : 'Security & Integrity',
       icon: ShieldAlert,
       show: true,
     },
@@ -138,7 +148,9 @@ export default function App() {
             <div>
               <h1 className="text-sm font-bold text-slate-100 tracking-tight">Attenda Admin</h1>
               <div className="text-[10px] text-slate-400 font-medium">
-                {isSuperuser ? 'Platform Superuser' : (currentUser.tenant_name || 'Campus Tenant Realm')}
+                {impersonatedTenant 
+                  ? `${impersonatedTenant.name} (Scoped)`
+                  : (isSuperuser ? 'Platform Superuser' : (currentUser.tenant_name || 'Campus Tenant Realm'))}
               </div>
             </div>
           </div>
@@ -192,6 +204,32 @@ export default function App() {
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        {/* Impersonation Alert Banner */}
+        {impersonatedTenant && (
+          <div className="bg-amber-500/10 border-b border-amber-500/30 px-6 py-2.5 flex items-center justify-between text-xs text-amber-200 shrink-0">
+            <div className="flex items-center gap-2.5">
+              <Eye className="h-4 w-4 text-amber-400 animate-pulse shrink-0" />
+              <span>
+                Drill-Down Active: Inspecting <strong className="text-amber-100 font-bold">{impersonatedTenant.name}</strong> ({impersonatedTenant.subdomain}.attenda.com)
+              </span>
+              <span className="text-[10px] bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded font-mono border border-amber-500/30">
+                Tenant Scoped Mode
+              </span>
+            </div>
+            <button
+              onClick={() => {
+                setImpersonatedTenant(null);
+                localStorage.removeItem('admin_tenant');
+                setActiveTab('tenants');
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-semibold text-xs border border-amber-500/40 transition-colors cursor-pointer shadow-sm"
+              title="Return to multi-tenant platform view"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Return to Platform Superadmin
+            </button>
+          </div>
+        )}
+
         {/* Persistent Global Topbar */}
         <header className="h-16 bg-slate-900 border-b border-slate-800 px-6 flex items-center justify-between shrink-0">
           {/* Live Status Chips */}
@@ -221,7 +259,7 @@ export default function App() {
               <div className="text-left">
                 <div className="text-xs font-bold text-slate-200 leading-none">{currentUser.username}</div>
                 <div className="text-[10px] text-slate-400 leading-none mt-0.5 font-mono">
-                  {isSuperuser ? 'Superuser' : (isEnterprise ? 'Enterprise Admin' : 'Campus Admin')}
+                  {impersonatedTenant ? `Superuser (as ${impersonatedTenant.subdomain})` : (isSuperuser ? 'Platform Superuser' : (isEnterprise ? 'Enterprise Admin' : 'Campus Admin'))}
                 </div>
               </div>
             </div>
@@ -240,7 +278,15 @@ export default function App() {
         {/* View Container */}
         <main className="flex-1 overflow-y-auto p-6 bg-slate-950">
           {activeTab === 'overview' && <Overview user={currentUser} isEnterprise={isEnterprise} />}
-          {activeTab === 'tenants' && isSuperuser && <Tenants />}
+          {activeTab === 'tenants' && isPlatformSuperadmin && (
+            <Tenants 
+              onImpersonate={(tenant) => {
+                setImpersonatedTenant({ id: tenant.id, name: tenant.name, subdomain: tenant.subdomain });
+                localStorage.setItem('admin_tenant', tenant.subdomain);
+                setActiveTab('overview');
+              }} 
+            />
+          )}
           {activeTab === 'sessions' && <Sessions isEnterprise={isEnterprise} />}
           {activeTab === 'users' && <UsersComponent currentUser={currentUser} isEnterprise={isEnterprise} />}
           {activeTab === 'academic' && <Academic />}

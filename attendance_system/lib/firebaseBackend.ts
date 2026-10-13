@@ -2,7 +2,11 @@ import { Capacitor } from '@capacitor/core';
 import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
 import { firebaseConfig, isFirebaseConfigured } from './firebaseConfig';
 
-const DEFAULT_FALLBACK_URL = process.env.NEXT_PUBLIC_API_URL || 'https://qrcodeattendance-production-bd24.up.railway.app';
+const RAILWAY_URL = 'https://qrcodeattendance-production-bd24.up.railway.app';
+const envApiUrl = process.env.NEXT_PUBLIC_API_URL;
+const DEFAULT_FALLBACK_URL = (envApiUrl && !envApiUrl.includes('localhost:8000') && !envApiUrl.includes('127.0.0.1:8000'))
+  ? envApiUrl
+  : RAILWAY_URL;
 
 let cachedBaseUrl: string | null = null;
 let resolvePromise: Promise<string> | null = null;

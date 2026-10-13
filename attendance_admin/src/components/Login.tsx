@@ -55,6 +55,7 @@ export default function Login({ onLoginSuccess }: LoginProps) {
         throw new Error('Access denied (HTTP 403 Forbidden). The Admin Dashboard is restricted to staff & superusers. Regular students and lecturers must use the mobile application.');
       }
 
+      const effectiveSubdomain = tenantSubdomain.trim() || profile.tenant_subdomain || '';
       const adminUser: AdminUser = {
         id: profile.id,
         username: profile.username,
@@ -64,15 +65,15 @@ export default function Login({ onLoginSuccess }: LoginProps) {
         role: profile.role,
         is_staff: isStaff,
         is_superuser: isSuperuser,
-        tenant_type: tenantSubdomain.includes('corp') || tenantSubdomain.includes('enter') ? 'ENTERPRISE' : 'CAMPUS',
-        tenant_name: isSuperuser && !tenantSubdomain 
+        tenant_type: effectiveSubdomain.includes('corp') || effectiveSubdomain.includes('enter') ? 'ENTERPRISE' : 'CAMPUS',
+        tenant_name: profile.tenant_name || (isSuperuser && !effectiveSubdomain 
           ? 'Platform Superuser' 
-          : (tenantSubdomain ? `${tenantSubdomain.toUpperCase()} Institution` : undefined)
+          : (effectiveSubdomain ? `${effectiveSubdomain.toUpperCase()} Institution` : undefined))
       };
 
       localStorage.setItem('admin_user', JSON.stringify(adminUser));
-      if (tenantSubdomain) {
-        localStorage.setItem('admin_tenant', tenantSubdomain);
+      if (effectiveSubdomain) {
+        localStorage.setItem('admin_tenant', effectiveSubdomain);
       } else {
         localStorage.removeItem('admin_tenant');
       }

@@ -61,19 +61,25 @@ def broadcast_dashboard_update(session_id, event_name, data):
     except Exception as e:
         print(f"[WebSocket] Error broadcasting dashboard update: {e}")
 
-def log_security_incident(user=None, session=None, incident_type='DEVICE_MISMATCH', severity='MEDIUM', description=''):
+def log_security_incident(user=None, session=None, incident_type='DEVICE_MISMATCH', severity='MEDIUM', description='', tenant=None):
     """
     Logs anti-fraud and verification integrity events to the SecurityIncident table.
     Note: Geofence violations are explicitly not logged as security incidents per system policy.
     """
     from .models import SecurityIncident
     try:
+        if not tenant:
+            if user and getattr(user, 'tenant', None):
+                tenant = user.tenant
+            elif session and getattr(session, 'tenant', None):
+                tenant = session.tenant
         return SecurityIncident.objects.create(
             user=user,
             session=session,
             incident_type=incident_type,
             severity=severity,
-            description=description
+            description=description,
+            tenant=tenant
         )
     except Exception as e:
         print(f"[Security] Error logging incident: {e}")

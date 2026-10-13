@@ -16,6 +16,37 @@ import math
 import datetime
 
 
+def get_active_tenant(request):
+    """
+    Multi-tenant scoping resolution:
+    1. If the authenticated user belongs to a specific tenant (e.g. kings_admin, tenant students/lecturers),
+       they are strictly locked to their assigned tenant (request.user.tenant).
+    2. If the user is a platform superuser (is_superuser=True and tenant is None):
+       - Honors X-Tenant / X-Tenant-Id header, or ?tenant= / ?tenant_id= query param for tenant inspection.
+       - If no tenant parameter is provided, returns None (global platform-wide overview).
+    """
+    user = getattr(request, 'user', None)
+    if user and user.is_authenticated and getattr(user, 'tenant_id', None):
+        return user.tenant
+
+    tenant_header = (
+        request.headers.get('X-Tenant') or 
+        request.headers.get('X-Tenant-Id') or 
+        request.query_params.get('tenant') or 
+        request.query_params.get('tenant_id')
+    )
+    if tenant_header:
+        tenant_header = str(tenant_header).strip()
+        t = Tenant.objects.filter(code__iexact=tenant_header, is_active=True).first()
+        if not t:
+            t = Tenant.objects.filter(subdomain__iexact=tenant_header, is_active=True).first()
+        if not t and tenant_header.isdigit():
+            t = Tenant.objects.filter(id=int(tenant_header), is_active=True).first()
+        return t
+
+    return getattr(request, 'tenant', None)
+
+
 class RegisterView(APIView):
     permission_classes = [permissions.AllowAny]
 
@@ -51,7 +82,11 @@ class UserProfileView(APIView):
             "course": user.course.id if user.course else None,
             "course_name": user.course.name if user.course else None,
             "year": user.year,
-            "assigned_units": [{"id": u.id, "code": u.code, "name": u.name, "year": u.year} for u in user.assigned_units.all()]
+            "assigned_units": [{"id": u.id, "code": u.code, "name": u.name, "year": u.year} for u in user.assigned_units.all()],
+            "tenant_id": user.tenant.id if user.tenant else None,
+            "tenant_name": user.tenant.name if user.tenant else None,
+            "tenant_subdomain": user.tenant.subdomain if user.tenant else None,
+            "tenant_code": user.tenant.code if user.tenant else None,
         })
 
 class StudentBiometricStatusView(APIView):
@@ -99,7 +134,7 @@ class StartSessionView(APIView):
         
         serializer = LectureSessionSerializer(data=data)
         if serializer.is_valid():
-            serializer.save(lecturer=request.user, is_active=True)
+            serializer.save(lecturer=request.user, tenant=request.user.tenant, is_active=True)
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -144,15 +179,18 @@ class SessionStatsView(APIView):
 
         records = AttendanceRecord.objects.filter(session=session).select_related('student')
         
+        tenant = session.tenant or getattr(request.user, 'tenant', None)
+        enrolled_base = User.objects.filter(role='STUDENT')
+        if tenant:
+            enrolled_base = enrolled_base.filter(tenant=tenant)
+        
         # Enrolled cohort resolution for course/unit
-        enrolled_students = User.objects.filter(role='STUDENT').filter(
+        enrolled_cohort = enrolled_base.filter(
             Q(assigned_units__code=session.course_code) |
             Q(course__units__code=session.course_code)
         ).distinct()
 
-        # Fallback to all students if testing with unmapped course code
-        if not enrolled_students.exists():
-            enrolled_students = User.objects.filter(role='STUDENT').distinct()
+        enrolled_students = enrolled_cohort if enrolled_cohort.exists() else enrolled_base.distinct()
 
         enrolled_ids = set(enrolled_students.values_list('id', flat=True))
         
@@ -850,7 +888,10 @@ class StudentOnboardingView(APIView):
         if not course_id or not year:
             return Response({"error": "Missing course_id or year"}, status=status.HTTP_400_BAD_REQUEST)
             
-        course = get_object_or_404(Course, id=course_id)
+        if request.user.tenant:
+            course = get_object_or_404(Course, id=course_id, tenant=request.user.tenant)
+        else:
+            course = get_object_or_404(Course, id=course_id)
         
         # Validate year is within course range
         try:
@@ -890,6 +931,8 @@ class LecturerOnboardingView(APIView):
             
         lecturer = request.user
         units = Unit.objects.filter(id__in=unit_ids)
+        if lecturer.tenant:
+            units = units.filter(tenant=lecturer.tenant)
         lecturer.assigned_units.set(units)
         lecturer.is_first_login = False
         lecturer.save()
@@ -903,7 +946,10 @@ class CourseListView(APIView):
     permission_classes = [permissions.AllowAny]
 
     def get(self, request):
+        tenant = get_active_tenant(request)
         courses = Course.objects.all()
+        if tenant:
+            courses = courses.filter(tenant=tenant)
         return Response([
             {"id": c.id, "name": c.name, "years": c.years} for c in courses
         ])
@@ -912,9 +958,12 @@ class UnitListView(APIView):
     permission_classes = [permissions.AllowAny]
 
     def get(self, request):
+        tenant = get_active_tenant(request)
         units = Unit.objects.all()
+        if tenant:
+            units = units.filter(tenant=tenant)
         return Response([
-            {"id": u.id, "code": u.code, "name": u.name, "course_name": u.course.name, "year": u.year} for u in units
+            {"id": u.id, "code": u.code, "name": u.name, "course_name": u.course.name if u.course else "", "year": u.year} for u in units
         ])
 
 class AdminCoursesView(APIView):
@@ -923,7 +972,10 @@ class AdminCoursesView(APIView):
     def get(self, request):
         if request.user.role != 'ADMIN' and not request.user.is_staff:
             return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
+        tenant = get_active_tenant(request)
         courses = Course.objects.all()
+        if tenant:
+            courses = courses.filter(tenant=tenant)
         data = []
         for c in courses:
             data.append({
@@ -941,9 +993,10 @@ class AdminCoursesView(APIView):
         years = request.data.get('years', 4)
         if not name:
             return Response({"error": "Course name is required"}, status=status.HTTP_400_BAD_REQUEST)
-        if Course.objects.filter(name=name).exists():
-            return Response({"error": "Course with this name already exists"}, status=status.HTTP_400_BAD_REQUEST)
-        course = Course.objects.create(name=name, years=years)
+        tenant = get_active_tenant(request)
+        if Course.objects.filter(name=name, tenant=tenant).exists():
+            return Response({"error": "Course with this name already exists in this institution"}, status=status.HTTP_400_BAD_REQUEST)
+        course = Course.objects.create(name=name, years=years, tenant=tenant)
         return Response({
             "id": course.id,
             "name": course.name,
@@ -960,10 +1013,13 @@ class AdminCoursesView(APIView):
         if not course_id:
             return Response({"error": "Course ID is required"}, status=status.HTTP_400_BAD_REQUEST)
             
+        tenant = get_active_tenant(request)
         course = get_object_or_404(Course, id=course_id)
+        if tenant and course.tenant != tenant:
+            return Response({"error": "Permission denied for this course"}, status=status.HTTP_403_FORBIDDEN)
         if name:
-            if name != course.name and Course.objects.filter(name=name).exists():
-                return Response({"error": "Course with this name already exists"}, status=status.HTTP_400_BAD_REQUEST)
+            if name != course.name and Course.objects.filter(name=name, tenant=course.tenant).exists():
+                return Response({"error": "Course with this name already exists in this institution"}, status=status.HTTP_400_BAD_REQUEST)
             course.name = name
         if years is not None:
             course.years = int(years)
@@ -980,7 +1036,10 @@ class AdminUnitsView(APIView):
     def get(self, request):
         if request.user.role != 'ADMIN' and not request.user.is_staff:
             return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
+        tenant = get_active_tenant(request)
         units = Unit.objects.all()
+        if tenant:
+            units = units.filter(tenant=tenant)
         return Response([
             {
                 "id": u.id,
@@ -1003,11 +1062,14 @@ class AdminUnitsView(APIView):
         if not all([code, name, course_id, year]):
             return Response({"error": "Missing parameters (code, name, course_id, year)"}, status=status.HTTP_400_BAD_REQUEST)
             
+        tenant = get_active_tenant(request)
         course = get_object_or_404(Course, id=course_id)
-        if Unit.objects.filter(code=code).exists():
-            return Response({"error": "Unit with this code already exists"}, status=status.HTTP_400_BAD_REQUEST)
+        if tenant and course.tenant != tenant:
+            return Response({"error": "Course does not belong to active institution"}, status=status.HTTP_403_FORBIDDEN)
+        if Unit.objects.filter(code=code, tenant=tenant).exists():
+            return Response({"error": "Unit with this code already exists in this institution"}, status=status.HTTP_400_BAD_REQUEST)
             
-        unit = Unit.objects.create(code=code, name=name, course=course, year=int(year))
+        unit = Unit.objects.create(code=code, name=name, course=course, year=int(year), tenant=tenant)
         return Response({
             "id": unit.id,
             "code": unit.code,
@@ -1028,15 +1090,20 @@ class AdminUnitsView(APIView):
         if not unit_id:
             return Response({"error": "Unit ID is required"}, status=status.HTTP_400_BAD_REQUEST)
             
+        tenant = get_active_tenant(request)
         unit = get_object_or_404(Unit, id=unit_id)
+        if tenant and unit.tenant != tenant:
+            return Response({"error": "Permission denied for this unit"}, status=status.HTTP_403_FORBIDDEN)
         if code:
-            if code != unit.code and Unit.objects.filter(code=code).exists():
-                return Response({"error": "Unit with this code already exists"}, status=status.HTTP_400_BAD_REQUEST)
+            if code != unit.code and Unit.objects.filter(code=code, tenant=unit.tenant).exists():
+                return Response({"error": "Unit with this code already exists in this institution"}, status=status.HTTP_400_BAD_REQUEST)
             unit.code = code
         if name:
             unit.name = name
         if course_id:
             course = get_object_or_404(Course, id=course_id)
+            if tenant and course.tenant != tenant:
+                return Response({"error": "Target course does not belong to active institution"}, status=status.HTTP_403_FORBIDDEN)
             unit.course = course
         if year is not None:
             unit.year = int(year)
@@ -1055,7 +1122,10 @@ class AdminStudentsView(APIView):
     def get(self, request):
         if request.user.role != 'ADMIN' and not request.user.is_staff:
             return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
+        tenant = get_active_tenant(request)
         students = User.objects.filter(role='STUDENT')
+        if tenant:
+            students = students.filter(tenant=tenant)
         return Response([
             {
                 "id": s.id,
@@ -1083,13 +1153,15 @@ class AdminStudentsView(APIView):
         if User.objects.filter(username=username).exists():
             return Response({"error": "User with this registration number/username already exists"}, status=status.HTTP_400_BAD_REQUEST)
             
+        tenant = get_active_tenant(request)
         student = User.objects.create_user(
             username=username,
             password=password,
             email=email,
             first_name=first_name,
             last_name=last_name,
-            role='STUDENT'
+            role='STUDENT',
+            tenant=tenant
         )
         return Response({
             "id": student.id,
@@ -1113,7 +1185,10 @@ class AdminStudentsView(APIView):
         if not student_id:
             return Response({"error": "Student ID is required"}, status=status.HTTP_400_BAD_REQUEST)
             
+        tenant = get_active_tenant(request)
         student = get_object_or_404(User, id=student_id, role='STUDENT')
+        if tenant and student.tenant != tenant:
+            return Response({"error": "Permission denied for this student"}, status=status.HTTP_403_FORBIDDEN)
         if username:
             if username != student.username and User.objects.filter(username=username).exists():
                 return Response({"error": "User with this registration number/username already exists"}, status=status.HTTP_400_BAD_REQUEST)
@@ -1160,7 +1235,10 @@ class AdminLecturersView(APIView):
     def get(self, request):
         if request.user.role != 'ADMIN' and not request.user.is_staff:
             return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
+        tenant = get_active_tenant(request)
         lecturers = User.objects.filter(role='LECTURER')
+        if tenant:
+            lecturers = lecturers.filter(tenant=tenant)
         return Response([
             {
                 "id": l.id,
@@ -1187,13 +1265,15 @@ class AdminLecturersView(APIView):
         if User.objects.filter(username=username).exists():
             return Response({"error": "User with this username already exists"}, status=status.HTTP_400_BAD_REQUEST)
             
+        tenant = get_active_tenant(request)
         lecturer = User.objects.create_user(
             username=username,
             password=password,
             email=email,
             first_name=first_name,
             last_name=last_name,
-            role='LECTURER'
+            role='LECTURER',
+            tenant=tenant
         )
         return Response({
             "id": lecturer.id,
@@ -1255,11 +1335,13 @@ class StudentAnalyticsView(APIView):
         if not assigned_units.exists() and student.course:
             assigned_units = student.course.units.all()
         if not assigned_units.exists():
-            assigned_units = Unit.objects.all()
+            assigned_units = Unit.objects.filter(tenant=student.tenant) if student.tenant else Unit.objects.all()
 
         unit_ids = set(assigned_units.values_list('id', flat=True))
         attended_unit_codes = AttendanceRecord.objects.filter(student=student).values_list('session__course_code', flat=True).distinct()
         extra_units = Unit.objects.filter(code__in=attended_unit_codes).exclude(id__in=unit_ids)
+        if student.tenant:
+            extra_units = extra_units.filter(tenant=student.tenant)
         all_units_to_check = list(assigned_units) + list(extra_units)
         
         unit_stats = []
@@ -1267,8 +1349,10 @@ class StudentAnalyticsView(APIView):
         total_sessions = 0
         
         for unit in all_units_to_check:
-            # All sessions matching this unit's code
+            # All sessions matching this unit's code and student's tenant
             sessions = LectureSession.objects.filter(course_code=unit.code)
+            if student.tenant:
+                sessions = sessions.filter(tenant=student.tenant)
             sessions_count = sessions.count()
             
             # Attended sessions
@@ -1327,7 +1411,10 @@ class AdminSessionsView(APIView):
         if request.user.role != 'ADMIN' and not request.user.is_staff and not request.user.is_superuser:
             return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
         
+        tenant = get_active_tenant(request)
         sessions = LectureSession.objects.all().order_by('-start_time')
+        if tenant:
+            sessions = sessions.filter(tenant=tenant)
         data = []
         for s in sessions:
             unit = Unit.objects.filter(code=s.course_code).first()
@@ -1576,15 +1663,23 @@ class AdminDashboardAnalyticsView(APIView):
             return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
 
         today = timezone.now().date()
+        tenant = get_active_tenant(request)
         
         # 1. Active sessions today
         today_sessions = LectureSession.objects.filter(start_time__date=today)
+        in_prog_sessions = LectureSession.objects.filter(is_active=True)
+        if tenant:
+            today_sessions = today_sessions.filter(tenant=tenant)
+            in_prog_sessions = in_prog_sessions.filter(tenant=tenant)
         active_today_count = today_sessions.count()
-        in_progress_count = LectureSession.objects.filter(is_active=True).count()
+        in_progress_count = in_prog_sessions.count()
 
         # 2. Overall attendance rate
-        total_records = AttendanceRecord.objects.count()
-        verified_records = AttendanceRecord.objects.filter(biometric_verified=True).count()
+        records_qs = AttendanceRecord.objects.all()
+        if tenant:
+            records_qs = records_qs.filter(session__tenant=tenant)
+        total_records = records_qs.count()
+        verified_records = records_qs.filter(biometric_verified=True).count()
         overall_rate = round((verified_records / total_records * 100), 1) if total_records > 0 else 0.0
 
         # 3. 7-Day Rolling Trend
@@ -1593,6 +1688,9 @@ class AdminDashboardAnalyticsView(APIView):
             day = today - datetime.timedelta(days=i)
             day_sessions = LectureSession.objects.filter(start_time__date=day)
             day_records = AttendanceRecord.objects.filter(session__start_time__date=day)
+            if tenant:
+                day_sessions = day_sessions.filter(tenant=tenant)
+                day_records = day_records.filter(session__tenant=tenant)
             day_total = day_records.count()
             day_verified = day_records.filter(biometric_verified=True).count()
             rate = round((day_verified / day_total * 100), 1) if day_total > 0 else 0.0
@@ -1606,14 +1704,19 @@ class AdminDashboardAnalyticsView(APIView):
             })
 
         # 4. Cohort coverage
-        total_enrolled_students = User.objects.filter(role='STUDENT').count()
-        distinct_active_attendees = AttendanceRecord.objects.filter(biometric_verified=True).values('student_id').distinct().count()
+        students_qs = User.objects.filter(role='STUDENT')
+        if tenant:
+            students_qs = students_qs.filter(tenant=tenant)
+        total_enrolled_students = students_qs.count()
+        
+        verified_attendances = records_qs.filter(biometric_verified=True)
+        distinct_active_attendees = verified_attendances.values('student_id').distinct().count()
         cohort_coverage = round((distinct_active_attendees / total_enrolled_students * 100), 1) if total_enrolled_students > 0 else 0.0
 
         # 5. Verification modality split
-        face_count = AttendanceRecord.objects.filter(verification_method='FACE', biometric_verified=True).count()
-        fingerprint_count = AttendanceRecord.objects.filter(verification_method='FINGERPRINT', biometric_verified=True).count()
-        manual_count = AttendanceRecord.objects.filter(verification_method='NONE', biometric_verified=True).count()
+        face_count = records_qs.filter(verification_method='FACE', biometric_verified=True).count()
+        fingerprint_count = records_qs.filter(verification_method='FINGERPRINT', biometric_verified=True).count()
+        manual_count = records_qs.filter(verification_method='NONE', biometric_verified=True).count()
         total_bio = face_count + fingerprint_count + manual_count
 
         face_pct = round((face_count / total_bio * 100), 1) if total_bio > 0 else 0.0
@@ -1621,8 +1724,8 @@ class AdminDashboardAnalyticsView(APIView):
         manual_pct = round((manual_count / total_bio * 100), 1) if total_bio > 0 else 0.0
 
         # 6. Unverified Scan Abandonment Rate
-        scanned_total = AttendanceRecord.objects.filter(lecturer_scanned=True).count()
-        unverified_abandoned = AttendanceRecord.objects.filter(lecturer_scanned=True, biometric_verified=False).count()
+        scanned_total = records_qs.filter(lecturer_scanned=True).count()
+        unverified_abandoned = records_qs.filter(lecturer_scanned=True, biometric_verified=False).count()
         abandonment_rate = round((unverified_abandoned / scanned_total * 100), 1) if scanned_total > 0 else 0.0
 
         return Response({
@@ -1664,7 +1767,10 @@ class AdminDashboardRiskView(APIView):
         if request.user.role != 'ADMIN' and not request.user.is_staff:
             return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
 
+        tenant = get_active_tenant(request)
         students = User.objects.filter(role='STUDENT').select_related('course')
+        if tenant:
+            students = students.filter(tenant=tenant)
         risk_registry = []
         at_risk_count = 0
 
@@ -1672,14 +1778,20 @@ class AdminDashboardRiskView(APIView):
             # Units assigned to student
             assigned_codes = list(s.assigned_units.values_list('code', flat=True))
             if assigned_codes:
-                sessions_held = LectureSession.objects.filter(course_code__in=assigned_codes).count()
+                sess_qs = LectureSession.objects.filter(course_code__in=assigned_codes)
+                if tenant: sess_qs = sess_qs.filter(tenant=tenant)
+                sessions_held = sess_qs.count()
                 attended_count = AttendanceRecord.objects.filter(student=s, session__course_code__in=assigned_codes, biometric_verified=True).count()
             elif s.course:
                 course_unit_codes = list(s.course.units.values_list('code', flat=True))
-                sessions_held = LectureSession.objects.filter(course_code__in=course_unit_codes).count()
+                sess_qs = LectureSession.objects.filter(course_code__in=course_unit_codes)
+                if tenant: sess_qs = sess_qs.filter(tenant=tenant)
+                sessions_held = sess_qs.count()
                 attended_count = AttendanceRecord.objects.filter(student=s, session__course_code__in=course_unit_codes, biometric_verified=True).count()
             else:
-                sessions_held = LectureSession.objects.count()
+                sess_qs = LectureSession.objects.all()
+                if tenant: sess_qs = sess_qs.filter(tenant=tenant)
+                sessions_held = sess_qs.count()
                 attended_count = AttendanceRecord.objects.filter(student=s, biometric_verified=True).count()
 
             missed_count = max(0, sessions_held - attended_count)
@@ -1745,12 +1857,19 @@ class AdminDashboardSecurityView(APIView):
         if request.user.role != 'ADMIN' and not request.user.is_staff:
             return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
 
-        incidents = SecurityIncident.objects.all().select_related('user', 'session')[:50]
+        tenant = get_active_tenant(request)
+        incidents_qs = SecurityIncident.objects.all().select_related('user', 'session')
+        if tenant:
+            incidents_qs = incidents_qs.filter(tenant=tenant)
+        incidents = incidents_qs[:50]
         
-        device_mismatches = SecurityIncident.objects.filter(incident_type='DEVICE_MISMATCH').count()
-        unverified_attempts = SecurityIncident.objects.filter(incident_type='UNVERIFIED_ABANDONMENT').count()
-        biometric_failures = SecurityIncident.objects.filter(incident_type='BIOMETRIC_FAILED').count()
-        invalid_tokens = SecurityIncident.objects.filter(incident_type='INVALID_TOKEN').count()
+        sec_count_qs = SecurityIncident.objects.all()
+        if tenant:
+            sec_count_qs = sec_count_qs.filter(tenant=tenant)
+        device_mismatches = sec_count_qs.filter(incident_type='DEVICE_MISMATCH').count()
+        unverified_attempts = sec_count_qs.filter(incident_type='UNVERIFIED_ABANDONMENT').count()
+        biometric_failures = sec_count_qs.filter(incident_type='BIOMETRIC_FAILED').count()
+        invalid_tokens = sec_count_qs.filter(incident_type='INVALID_TOKEN').count()
 
         incident_list = []
         for inc in incidents:
@@ -1793,8 +1912,14 @@ class AdminDashboardResetDeviceView(APIView):
         if request.user.role != 'ADMIN' and not request.user.is_staff:
             return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
 
+        tenant = get_active_tenant(request)
         student_id = request.data.get('student_id')
-        student = get_object_or_404(User, id=student_id, role='STUDENT')
+        student_qs = User.objects.filter(id=student_id, role='STUDENT')
+        if tenant:
+            student_qs = student_qs.filter(tenant=tenant)
+        student = student_qs.first()
+        if not student:
+            return Response({"error": "Student not found in your institution"}, status=status.HTTP_404_NOT_FOUND)
         
         old_device = student.primary_device_id
         student.primary_device_id = None
@@ -1805,7 +1930,8 @@ class AdminDashboardResetDeviceView(APIView):
             session=None,
             incident_type='DEVICE_MISMATCH',
             severity='LOW',
-            description=f"Admin {request.user.username} reset device binding for student {student.username} (previous device ID: {old_device})."
+            description=f"Admin {request.user.username} reset device binding for student {student.username} (previous device ID: {old_device}).",
+            tenant=student.tenant
         )
 
         return Response({
@@ -1824,13 +1950,22 @@ class AdminDashboardROIView(APIView):
         if request.user.role != 'ADMIN' and not request.user.is_staff:
             return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
 
+        tenant = get_active_tenant(request)
         hourly_wage = float(request.query_params.get('hourly_wage', 35.0))
         roll_call_minutes = float(request.query_params.get('roll_call_minutes', 10.0))
         weeks_per_semester = 15
 
-        enrolled_students = User.objects.filter(role='STUDENT').count()
-        total_units = Unit.objects.count()
-        total_sessions = LectureSession.objects.count()
+        enrolled_students_qs = User.objects.filter(role='STUDENT')
+        units_qs = Unit.objects.all()
+        sessions_qs = LectureSession.objects.all()
+        if tenant:
+            enrolled_students_qs = enrolled_students_qs.filter(tenant=tenant)
+            units_qs = units_qs.filter(tenant=tenant)
+            sessions_qs = sessions_qs.filter(tenant=tenant)
+
+        enrolled_students = enrolled_students_qs.count()
+        total_units = units_qs.count()
+        total_sessions = sessions_qs.count()
 
         # Approximate weekly lectures from active units or sessions
         weekly_lectures = max(1, total_units * 2) if total_units > 0 else 10
@@ -1877,21 +2012,34 @@ class AdminDashboardAskView(APIView):
 
         q_lower = query.lower()
 
+        tenant = get_active_tenant(request)
+
         # Telemetry snapshots
-        total_students = User.objects.filter(role='STUDENT').count()
-        total_sessions = LectureSession.objects.count()
-        active_sessions = LectureSession.objects.filter(is_active=True).count()
-        total_records = AttendanceRecord.objects.count()
-        verified_records = AttendanceRecord.objects.filter(biometric_verified=True).count()
+        students_qs = User.objects.filter(role='STUDENT')
+        sessions_qs = LectureSession.objects.all()
+        records_qs = AttendanceRecord.objects.all()
+        incidents_qs = SecurityIncident.objects.all()
+
+        if tenant:
+            students_qs = students_qs.filter(tenant=tenant)
+            sessions_qs = sessions_qs.filter(tenant=tenant)
+            records_qs = records_qs.filter(session__tenant=tenant)
+            incidents_qs = incidents_qs.filter(tenant=tenant)
+
+        total_students = students_qs.count()
+        total_sessions = sessions_qs.count()
+        active_sessions = sessions_qs.filter(is_active=True).count()
+        total_records = records_qs.count()
+        verified_records = records_qs.filter(biometric_verified=True).count()
         overall_rate = round((verified_records / total_records * 100), 1) if total_records > 0 else 0.0
 
         # Pattern routing
         if any(w in q_lower for w in ['risk', 'failing', '75%', 'threshold', 'disqualif']):
             # Students under 75%
             at_risk = []
-            for s in User.objects.filter(role='STUDENT'):
-                s_held = LectureSession.objects.count()
-                s_att = AttendanceRecord.objects.filter(student=s, biometric_verified=True).count()
+            for s in students_qs:
+                s_held = sessions_qs.count()
+                s_att = records_qs.filter(student=s, biometric_verified=True).count()
                 rate = round((s_att / s_held * 100), 1) if s_held > 0 else 100.0
                 if rate < 75.0 and s_held > 0:
                     at_risk.append(f"{s.username} ({rate}%)")
@@ -1910,10 +2058,10 @@ class AdminDashboardAskView(APIView):
             })
 
         elif any(w in q_lower for w in ['security', 'fraud', 'incident', 'device', 'breach', 'collision']):
-            incidents_count = SecurityIncident.objects.count()
-            device_colls = SecurityIncident.objects.filter(incident_type='DEVICE_MISMATCH').count()
-            unverified = SecurityIncident.objects.filter(incident_type='UNVERIFIED_ABANDONMENT').count()
-            bio_fails = SecurityIncident.objects.filter(incident_type='BIOMETRIC_FAILED').count()
+            incidents_count = incidents_qs.count()
+            device_colls = incidents_qs.filter(incident_type='DEVICE_MISMATCH').count()
+            unverified = incidents_qs.filter(incident_type='UNVERIFIED_ABANDONMENT').count()
+            bio_fails = incidents_qs.filter(incident_type='BIOMETRIC_FAILED').count()
 
             answer = (
                 f"A total of {incidents_count} security incident(s) have been audited. "
@@ -1934,8 +2082,8 @@ class AdminDashboardAskView(APIView):
             })
 
         elif any(w in q_lower for w in ['modality', 'face', 'fingerprint', 'webauthn', 'biometric']):
-            face_cnt = AttendanceRecord.objects.filter(verification_method='FACE', biometric_verified=True).count()
-            finger_cnt = AttendanceRecord.objects.filter(verification_method='FINGERPRINT', biometric_verified=True).count()
+            face_cnt = records_qs.filter(verification_method='FACE', biometric_verified=True).count()
+            finger_cnt = records_qs.filter(verification_method='FINGERPRINT', biometric_verified=True).count()
             total_bio = face_cnt + finger_cnt
             face_pct = round((face_cnt / total_bio * 100), 1) if total_bio > 0 else 0.0
             finger_pct = round((finger_cnt / total_bio * 100), 1) if total_bio > 0 else 0.0
@@ -1958,7 +2106,7 @@ class AdminDashboardAskView(APIView):
             })
 
         elif any(w in q_lower for w in ['roi', 'hours', 'saved', 'cost', 'money', 'recovered']):
-            hours = round((10 * 10 * 15) / 60.0, 1)
+            hours = round((total_students * 10 * 15) / 60.0, 1)
             savings = round(hours * 35.0, 2)
             answer = (
                 f"By eliminating manual paper roll calls, the platform saves approximately "
@@ -2067,27 +2215,41 @@ class AdminDashboardOverviewView(APIView):
             return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
 
         today = timezone.now().date()
-        today_sessions = LectureSession.objects.filter(start_time__date=today)
-        sessions_today_count = today_sessions.count()
-        in_progress_count = LectureSession.objects.filter(is_active=True).count()
+        tenant = get_active_tenant(request)
 
-        total_records = AttendanceRecord.objects.count()
-        verified_records = AttendanceRecord.objects.filter(biometric_verified=True).count()
+        today_sessions = LectureSession.objects.filter(start_time__date=today)
+        in_prog_sessions = LectureSession.objects.filter(is_active=True)
+        if tenant:
+            today_sessions = today_sessions.filter(tenant=tenant)
+            in_prog_sessions = in_prog_sessions.filter(tenant=tenant)
+        sessions_today_count = today_sessions.count()
+        in_progress_count = in_prog_sessions.count()
+
+        records_qs = AttendanceRecord.objects.all()
+        if tenant:
+            records_qs = records_qs.filter(session__tenant=tenant)
+        total_records = records_qs.count()
+        verified_records = records_qs.filter(biometric_verified=True).count()
         overall_rate = round((verified_records / total_records * 100), 1) if total_records > 0 else 0.0
         trend_direction = "up" if overall_rate >= 75.0 else "down"
 
-        students_tracked = User.objects.filter(role='STUDENT').count()
+        students_qs = User.objects.filter(role='STUDENT')
+        if tenant:
+            students_qs = students_qs.filter(tenant=tenant)
+        students_tracked = students_qs.count()
 
-        duration_agg = AttendanceRecord.objects.filter(biometric_verified=True).aggregate(Avg('total_duration'))
+        duration_agg = records_qs.filter(biometric_verified=True).aggregate(Avg('total_duration'))
         avg_duration = round(duration_agg['total_duration__avg'] or 45.0, 1)
 
-        unverified_flags = AttendanceRecord.objects.filter(lecturer_scanned=True, biometric_verified=False).count()
+        unverified_flags = records_qs.filter(lecturer_scanned=True, biometric_verified=False).count()
 
         at_risk_count = 0
-        all_students = User.objects.filter(role='STUDENT')
-        total_students_count = all_students.count()
-        for s in all_students:
-            s_held = LectureSession.objects.count()
+        total_students_count = students_tracked
+        for s in students_qs:
+            s_held_qs = LectureSession.objects.all()
+            if tenant:
+                s_held_qs = s_held_qs.filter(tenant=tenant)
+            s_held = s_held_qs.count()
             s_att = AttendanceRecord.objects.filter(student=s, biometric_verified=True).count()
             s_rate = (s_att / s_held * 100) if s_held > 0 else 100.0
             if s_rate < 75.0 and s_held > 0:
@@ -2095,8 +2257,13 @@ class AdminDashboardOverviewView(APIView):
         below_75_pct = round((at_risk_count / total_students_count * 100), 1) if total_students_count > 0 else 0.0
 
         selected_course = request.query_params.get('course')
-        db_unit_codes = set(Unit.objects.values_list('code', flat=True))
-        session_codes = set(LectureSession.objects.values_list('course_code', flat=True))
+        units_qs = Unit.objects.all()
+        sessions_for_codes = LectureSession.objects.all()
+        if tenant:
+            units_qs = units_qs.filter(tenant=tenant)
+            sessions_for_codes = sessions_for_codes.filter(tenant=tenant)
+        db_unit_codes = set(units_qs.values_list('code', flat=True))
+        session_codes = set(sessions_for_codes.values_list('course_code', flat=True))
         available_courses = sorted(list(db_unit_codes | session_codes))
 
         trend_data = []
@@ -2104,6 +2271,9 @@ class AdminDashboardOverviewView(APIView):
             day = today - datetime.timedelta(days=i)
             day_qs = AttendanceRecord.objects.filter(timestamp__date=day)
             day_sess = LectureSession.objects.filter(start_time__date=day)
+            if tenant:
+                day_qs = day_qs.filter(session__tenant=tenant)
+                day_sess = day_sess.filter(tenant=tenant)
             if selected_course:
                 day_qs = day_qs.filter(session__course_code=selected_course)
                 day_sess = day_sess.filter(course_code=selected_course)
@@ -2119,14 +2289,14 @@ class AdminDashboardOverviewView(APIView):
                 "attendance_rate": d_rate
             })
 
-        face_count = AttendanceRecord.objects.filter(verification_method='FACE', biometric_verified=True).count()
-        fingerprint_count = AttendanceRecord.objects.filter(verification_method='FINGERPRINT', biometric_verified=True).count()
-        manual_count = AttendanceRecord.objects.filter(verification_method='NONE', biometric_verified=True).count()
+        face_count = records_qs.filter(verification_method='FACE', biometric_verified=True).count()
+        fingerprint_count = records_qs.filter(verification_method='FINGERPRINT', biometric_verified=True).count()
+        manual_count = records_qs.filter(verification_method='NONE', biometric_verified=True).count()
         total_bio = face_count + fingerprint_count + manual_count
         face_pct = round((face_count / total_bio * 100), 1) if total_bio > 0 else 0.0
         fingerprint_pct = round((fingerprint_count / total_bio * 100), 1) if total_bio > 0 else 0.0
 
-        recent_records = AttendanceRecord.objects.all().select_related('student', 'session').order_by('-timestamp')[:15]
+        recent_records = records_qs.select_related('student', 'session').order_by('-timestamp')[:15]
         live_stream = []
         for r in recent_records:
             outcome = "Verified" if r.biometric_verified else ("Pending Bio" if r.lecturer_scanned else "Unverified")
@@ -2140,15 +2310,20 @@ class AdminDashboardOverviewView(APIView):
                 "duration": r.total_duration
             })
 
+        sec_qs = SecurityIncident.objects.all()
+        if tenant:
+            sec_qs = sec_qs.filter(tenant=tenant)
         outcome_distribution = {
             "verified": verified_records,
             "unverified_abandonment": unverified_flags,
-            "device_mismatches": SecurityIncident.objects.filter(incident_type='DEVICE_MISMATCH').count(),
-            "invalid_tokens": SecurityIncident.objects.filter(incident_type='INVALID_TOKEN').count(),
-            "biometric_failures": SecurityIncident.objects.filter(incident_type='BIOMETRIC_FAILED').count(),
+            "device_mismatches": sec_qs.filter(incident_type='DEVICE_MISMATCH').count(),
+            "invalid_tokens": sec_qs.filter(incident_type='INVALID_TOKEN').count(),
+            "biometric_failures": sec_qs.filter(incident_type='BIOMETRIC_FAILED').count(),
         }
 
         return Response({
+            "tenant_name": tenant.name if tenant else "Global / Multi-Tenant Platform",
+            "tenant_code": tenant.code if tenant else "ALL",
             "overall_attendance_rate": overall_rate,
             "trend_direction": trend_direction,
             "sessions_today": sessions_today_count,
@@ -2191,9 +2366,9 @@ class AdminDashboardTenantsView(APIView):
                 "name": t.name,
                 "subdomain": t.subdomain or t.code or "default",
                 "code": t.code or t.subdomain or "ORG",
-                "student_count": User.objects.filter(role='STUDENT').count(),
-                "lecturer_count": User.objects.filter(role='LECTURER').count(),
-                "session_count": LectureSession.objects.count(),
+                "student_count": t.users.filter(role='STUDENT').count(),
+                "lecturer_count": t.users.filter(role='LECTURER').count(),
+                "session_count": t.sessions.count(),
                 "status": "Active" if t.is_active else "Suspended",
                 "created_at": t.created_at.strftime('%Y-%m-%d')
             })
@@ -2237,7 +2412,8 @@ class AdminDashboardTenantsView(APIView):
                     email=admin_email,
                     password=admin_password,
                     role='ADMIN',
-                    is_staff=True
+                    is_staff=True,
+                    tenant=tenant
                 )
         except Exception as e:
             return Response({"error": f"Database provisioning failed: {str(e)}"}, status=status.HTTP_400_BAD_REQUEST)
@@ -2286,9 +2462,17 @@ class AdminDashboardUsersView(APIView):
         if not (request.user.role == 'ADMIN' or request.user.is_staff or request.user.is_superuser):
             return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
 
+        tenant = get_active_tenant(request)
         students_qs = User.objects.filter(role='STUDENT').select_related('course')
+        lecturers_qs = User.objects.filter(role='LECTURER')
+        total_sessions_qs = LectureSession.objects.all()
+        if tenant:
+            students_qs = students_qs.filter(tenant=tenant)
+            lecturers_qs = lecturers_qs.filter(tenant=tenant)
+            total_sessions_qs = total_sessions_qs.filter(tenant=tenant)
+
         students = []
-        total_sessions = LectureSession.objects.count()
+        total_sessions = total_sessions_qs.count()
 
         for s in students_qs:
             s_attended = AttendanceRecord.objects.filter(student=s, biometric_verified=True).count()
@@ -2306,7 +2490,6 @@ class AdminDashboardUsersView(APIView):
                 "primary_device_id": s.primary_device_id or "Not Bound"
             })
 
-        lecturers_qs = User.objects.filter(role='LECTURER')
         lecturers = []
         for l in lecturers_qs:
             sess_count = LectureSession.objects.filter(lecturer=l).count()
@@ -2321,6 +2504,8 @@ class AdminDashboardUsersView(APIView):
         tenant_admins = []
         if request.user.is_superuser:
             admins_qs = User.objects.filter(is_staff=True).exclude(id=request.user.id).order_by('-date_joined')
+            if tenant:
+                admins_qs = admins_qs.filter(tenant=tenant)
             for a in admins_qs:
                 tenant_admins.append({
                     "id": a.id,
@@ -2328,6 +2513,8 @@ class AdminDashboardUsersView(APIView):
                     "name": a.get_full_name() or a.username,
                     "email": a.email,
                     "role": a.role,
+                    "tenant_name": a.tenant.name if a.tenant else "Platform Superadmin",
+                    "tenant_code": a.tenant.code if a.tenant else "SUPER",
                     "is_active": a.is_active,
                     "is_superuser": a.is_superuser,
                     "date_joined": a.date_joined.strftime('%Y-%m-%d')
@@ -2354,6 +2541,7 @@ class AdminDashboardUsersView(APIView):
             return Response({"message": f"Device binding reset for {student.username}. They may pair a new device on next login."})
 
         # Provision New User
+        tenant = get_active_tenant(request)
         username = request.data.get('username', '').strip()
         email = request.data.get('email', '').strip()
         first_name = request.data.get('first_name', '').strip()
@@ -2375,7 +2563,8 @@ class AdminDashboardUsersView(APIView):
             password=password,
             first_name=first_name,
             last_name=last_name,
-            role=role if role in ['STUDENT', 'LECTURER', 'ADMIN'] else 'STUDENT'
+            role=role if role in ['STUDENT', 'LECTURER', 'ADMIN'] else 'STUDENT',
+            tenant=tenant
         )
 
         if course_id and role == 'STUDENT':
@@ -2390,8 +2579,12 @@ class AdminDashboardUsersView(APIView):
         if not (request.user.role == 'ADMIN' or request.user.is_staff or request.user.is_superuser):
             return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
 
+        tenant = get_active_tenant(request)
         user_id = request.data.get('user_id') or request.query_params.get('user_id')
         target_user = get_object_or_404(User, id=user_id)
+
+        if tenant and target_user.tenant != tenant:
+            return Response({"error": "Permission denied for this user"}, status=status.HTTP_403_FORBIDDEN)
 
         if target_user.id == request.user.id:
             return Response({"error": "Self-deletion is prohibited for safety"}, status=status.HTTP_400_BAD_REQUEST)
@@ -2404,8 +2597,12 @@ class AdminDashboardUsersView(APIView):
         if not (request.user.role == 'ADMIN' or request.user.is_staff or request.user.is_superuser):
             return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
 
+        tenant = get_active_tenant(request)
         user_id = request.data.get('user_id')
         target_user = get_object_or_404(User, id=user_id)
+
+        if tenant and target_user.tenant != tenant:
+            return Response({"error": "Permission denied for this user"}, status=status.HTTP_403_FORBIDDEN)
 
         first_name = request.data.get('first_name')
         last_name = request.data.get('last_name')
@@ -2449,7 +2646,16 @@ class AdminDashboardAcademicView(APIView):
         if not (request.user.role == 'ADMIN' or request.user.is_staff or request.user.is_superuser):
             return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
 
+        tenant = get_active_tenant(request)
         courses = Course.objects.all().prefetch_related('units')
+        units = Unit.objects.all().select_related('course')
+        lecturers = User.objects.filter(role='LECTURER').prefetch_related('assigned_units')
+
+        if tenant:
+            courses = courses.filter(tenant=tenant)
+            units = units.filter(tenant=tenant)
+            lecturers = lecturers.filter(tenant=tenant)
+
         courses_data = []
         for c in courses:
             courses_data.append({
@@ -2460,7 +2666,6 @@ class AdminDashboardAcademicView(APIView):
                 "units": list(c.units.values('id', 'code', 'name', 'year'))
             })
 
-        units = Unit.objects.all().select_related('course')
         units_data = []
         for u in units:
             units_data.append({
@@ -2472,7 +2677,6 @@ class AdminDashboardAcademicView(APIView):
                 "year": u.year
             })
 
-        lecturers = User.objects.filter(role='LECTURER').prefetch_related('assigned_units')
         lecturers_data = []
         for l in lecturers:
             lecturers_data.append({
@@ -2492,6 +2696,7 @@ class AdminDashboardAcademicView(APIView):
         if not (request.user.role == 'ADMIN' or request.user.is_staff or request.user.is_superuser):
             return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
 
+        tenant = get_active_tenant(request)
         action = request.data.get('action')
 
         if action == 'create_course':
@@ -2499,7 +2704,7 @@ class AdminDashboardAcademicView(APIView):
             years = int(request.data.get('years', 4))
             if not name:
                 return Response({"error": "Course name required"}, status=status.HTTP_400_BAD_REQUEST)
-            c, _ = Course.objects.get_or_create(name=name, defaults={'years': years})
+            c, _ = Course.objects.get_or_create(name=name, tenant=tenant, defaults={'years': years})
             return Response({"message": f"Course '{c.name}' created.", "id": c.id})
 
         elif action == 'create_unit':
@@ -2509,20 +2714,28 @@ class AdminDashboardAcademicView(APIView):
             year = int(request.data.get('year', 1))
             if not code or not name or not course_id:
                 return Response({"error": "Code, name and course required"}, status=status.HTTP_400_BAD_REQUEST)
-            u, _ = Unit.objects.get_or_create(code=code, defaults={'name': name, 'course_id': course_id, 'year': year})
+            course = get_object_or_404(Course, id=course_id)
+            if tenant and course.tenant != tenant:
+                return Response({"error": "Course does not belong to active institution"}, status=status.HTTP_403_FORBIDDEN)
+            u, _ = Unit.objects.get_or_create(code=code, tenant=tenant, defaults={'name': name, 'course': course, 'year': year})
             return Response({"message": f"Unit '{u.code}' created.", "id": u.id})
 
         elif action == 'enroll_cohort':
             course_id = request.data.get('course_id')
             year = int(request.data.get('year', 1))
             student_ids = request.data.get('student_ids', [])
-            count = User.objects.filter(id__in=student_ids, role='STUDENT').update(course_id=course_id, year=year)
+            students_qs = User.objects.filter(id__in=student_ids, role='STUDENT')
+            if tenant:
+                students_qs = students_qs.filter(tenant=tenant)
+            count = students_qs.update(course_id=course_id, year=year)
             return Response({"message": f"Successfully enrolled {count} student(s) into cohort."})
 
         elif action == 'allocate_lecturer':
             lecturer_id = request.data.get('lecturer_id')
             unit_ids = request.data.get('unit_ids', [])
             lecturer = get_object_or_404(User, id=lecturer_id, role='LECTURER')
+            if tenant and lecturer.tenant != tenant:
+                return Response({"error": "Lecturer does not belong to active institution"}, status=status.HTTP_403_FORBIDDEN)
             lecturer.assigned_units.set(unit_ids)
             return Response({"message": f"Updated unit allocations for {lecturer.username}."})
 

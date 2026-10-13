@@ -1,18 +1,37 @@
 from django.db import models
 from django.contrib.auth.models import AbstractUser
 
-class Course(models.Model):
-    name = models.CharField(max_length=100, unique=True)
-    years = models.IntegerField(default=4, help_text="Number of years the course takes")
+class Tenant(models.Model):
+    name = models.CharField(max_length=150, unique=True)
+    subdomain = models.CharField(max_length=100, unique=True, blank=True, null=True)
+    code = models.CharField(max_length=50, unique=True, blank=True, null=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
-        return self.name
+        return f"{self.name} ({self.code or self.subdomain})"
+
+class Course(models.Model):
+    name = models.CharField(max_length=100)
+    years = models.IntegerField(default=4, help_text="Number of years the course takes")
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, null=True, blank=True, related_name='courses')
+
+    class Meta:
+        unique_together = ('name', 'tenant')
+
+    def __str__(self):
+        tenant_tag = f" [{self.tenant.code}]" if self.tenant and self.tenant.code else ""
+        return f"{self.name}{tenant_tag}"
 
 class Unit(models.Model):
-    code = models.CharField(max_length=20, unique=True)
+    code = models.CharField(max_length=20)
     name = models.CharField(max_length=100)
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='units')
     year = models.IntegerField(help_text="Year of study for this unit (e.g. 1, 2, 3, 4)")
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, null=True, blank=True, related_name='units')
+
+    class Meta:
+        unique_together = ('code', 'tenant')
 
     def __str__(self):
         return f"{self.code} - {self.name} ({self.course.name} Yr {self.year})"
@@ -24,34 +43,27 @@ class User(AbstractUser):
         ('ADMIN', 'Admin'),
     )
     role = models.CharField(max_length=10, choices=ROLE_CHOICES, default='STUDENT')
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, null=True, blank=True, related_name='users')
     primary_device_id = models.CharField(max_length=255, blank=True, null=True, help_text="Unique device ID for security checks")
     credential_id = models.CharField(max_length=255, blank=True, null=True, help_text="WebAuthn credential ID")
     public_key = models.BinaryField(null=True, blank=True, help_text="WebAuthn credential public key")
     face_encoding = models.JSONField(default=list, blank=True, help_text="128-dim face encoding vector")
     
-    # New onboarding & relationship fields
+    # Onboarding & relationship fields
     course = models.ForeignKey(Course, on_delete=models.SET_NULL, null=True, blank=True, related_name='students')
     year = models.IntegerField(null=True, blank=True, help_text="Current year of study for student")
     is_first_login = models.BooleanField(default=True)
     assigned_units = models.ManyToManyField(Unit, blank=True, related_name='users')
 
     def __str__(self):
-        return f"{self.username} ({self.get_role_display()})"
-
-class Tenant(models.Model):
-    name = models.CharField(max_length=150, unique=True)
-    subdomain = models.CharField(max_length=100, unique=True, blank=True, null=True)
-    code = models.CharField(max_length=50, unique=True, blank=True, null=True)
-    is_active = models.BooleanField(default=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    def __str__(self):
-        return self.name
+        tenant_tag = f" @ {self.tenant.code}" if self.tenant and self.tenant.code else ""
+        return f"{self.username} ({self.get_role_display()}){tenant_tag}"
 
 class LectureSession(models.Model):
     lecturer = models.ForeignKey(User, on_delete=models.CASCADE, related_name='sessions')
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, null=True, blank=True, related_name='sessions')
     course_code = models.CharField(max_length=20)
-    course_name = models.CharField(max_length=100, default="Unknown Course") # Added default for migration
+    course_name = models.CharField(max_length=100, default="Unknown Course")
     venue = models.CharField(max_length=100, blank=True, null=True)
     is_active = models.BooleanField(default=True)
     start_time = models.DateTimeField(auto_now_add=True)
@@ -95,6 +107,7 @@ class SecurityIncident(models.Model):
         ('MEDIUM', 'Medium'),
         ('LOW', 'Low'),
     )
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, null=True, blank=True, related_name='security_incidents')
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='security_incidents')
     session = models.ForeignKey(LectureSession, on_delete=models.SET_NULL, null=True, blank=True, related_name='security_incidents')
     incident_type = models.CharField(max_length=50, choices=INCIDENT_TYPES)
@@ -116,4 +129,3 @@ class BiometricChallenge(models.Model):
 
     def __str__(self):
         return f"Challenge for {self.user.username} ({self.created_at})"
-

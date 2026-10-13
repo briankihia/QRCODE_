@@ -45,14 +45,17 @@ class TenantMiddleware:
         request.tenant = None
         try:
             from .models import Tenant
-            tenant_code = request.headers.get('X-Tenant') or request.headers.get('X-Tenant-Id')
-            
-            if tenant_code:
-                tenant = Tenant.objects.filter(code__iexact=tenant_code, is_active=True).first()
-                if not tenant:
-                    tenant = Tenant.objects.filter(subdomain__iexact=tenant_code, is_active=True).first()
-                request.tenant = tenant
+            if getattr(request, 'user', None) and request.user.is_authenticated and getattr(request.user, 'tenant_id', None):
+                request.tenant = request.user.tenant
             else:
+                tenant_code = request.headers.get('X-Tenant') or request.headers.get('X-Tenant-Id')
+                
+                if tenant_code:
+                    tenant = Tenant.objects.filter(code__iexact=tenant_code, is_active=True).first()
+                    if not tenant:
+                        tenant = Tenant.objects.filter(subdomain__iexact=tenant_code, is_active=True).first()
+                    request.tenant = tenant
+                else:
                 try:
                     host = request.get_host().split(':')[0]
                 except Exception:

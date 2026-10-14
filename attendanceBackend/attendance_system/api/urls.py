@@ -13,6 +13,7 @@ from .views import (
     AdminDashboardAnalyticsView, AdminDashboardRiskView, AdminDashboardSecurityView,
     AdminDashboardResetDeviceView, AdminDashboardROIView, AdminDashboardAskView,
     AdminDashboardOverviewView, AdminDashboardTenantsView, AdminDashboardUsersView, AdminDashboardAcademicView,
+    AdminDashboardLiveStatusView,
     OfflineBatchSyncView
 )
 from rest_framework_simplejwt.views import (
@@ -42,6 +43,7 @@ urlpatterns = [
     path('admin/lecturers/', AdminLecturersView.as_view(), name='admin_lecturers'),
     path('admin/sessions/', AdminSessionsView.as_view(), name='admin_sessions_audit'),
     path('admin/overview/', AdminDashboardOverviewView.as_view(), name='admin_overview'),
+    path('admin/live-status/', AdminDashboardLiveStatusView.as_view(), name='admin_live_status'),
     path('admin/tenants/', AdminDashboardTenantsView.as_view(), name='admin_tenants'),
     path('admin/users/', AdminDashboardUsersView.as_view(), name='admin_users'),
     path('admin/academic/', AdminDashboardAcademicView.as_view(), name='admin_academic'),

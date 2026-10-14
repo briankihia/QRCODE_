@@ -36,7 +36,7 @@ export default function Overview({ user, isEnterprise }: OverviewProps) {
     fetchOverview();
     const interval = setInterval(() => {
       fetchOverview();
-    }, 10000); // Polled every 10 seconds
+    }, 25000); // Polled every 25 seconds
     return () => clearInterval(interval);
   }, [selectedCourse]);
 
@@ -81,7 +81,7 @@ export default function Overview({ user, isEnterprise }: OverviewProps) {
             {user.is_superuser ? 'Global System Overview' : (isEnterprise ? 'Enterprise Shift Console' : 'Institutional Overview')}
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Real-time telemetry and audit feed · Polling every 10 seconds
+            Real-time telemetry and audit feed · Polling every 25 seconds
           </p>
         </div>
 

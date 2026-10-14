@@ -37,7 +37,7 @@ export default function App() {
 
     const fetchSync = async () => {
       try {
-        const res = await adminFetch('/admin/overview/');
+        const res = await adminFetch('/admin/live-status/');
         if (res.ok) {
           const d = await res.json();
           setInProgressCount(d.in_progress_count || 0);
@@ -50,7 +50,7 @@ export default function App() {
     };
 
     fetchSync();
-    const pollInterval = setInterval(fetchSync, 10000);
+    const pollInterval = setInterval(fetchSync, 15000);
     const ticker = setInterval(() => {
       setLastSyncSeconds(Math.max(0, Math.floor((Date.now() - lastSyncTimestamp) / 1000)));
     }, 1000);

@@ -62,11 +62,11 @@ class User(AbstractUser):
 class LectureSession(models.Model):
     lecturer = models.ForeignKey(User, on_delete=models.CASCADE, related_name='sessions')
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, null=True, blank=True, related_name='sessions')
-    course_code = models.CharField(max_length=20)
+    course_code = models.CharField(max_length=20, db_index=True)
     course_name = models.CharField(max_length=100, default="Unknown Course")
     venue = models.CharField(max_length=100, blank=True, null=True)
-    is_active = models.BooleanField(default=True)
-    start_time = models.DateTimeField(auto_now_add=True)
+    is_active = models.BooleanField(default=True, db_index=True)
+    start_time = models.DateTimeField(auto_now_add=True, db_index=True)
     end_time = models.DateTimeField(null=True, blank=True)
     latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
@@ -82,12 +82,12 @@ class AttendanceRecord(models.Model):
     )
     student = models.ForeignKey(User, on_delete=models.CASCADE, related_name='attendances')
     session = models.ForeignKey(LectureSession, on_delete=models.CASCADE, related_name='records')
-    lecturer_scanned = models.BooleanField(default=False, help_text="True if student was within range of lecturer")
-    biometric_verified = models.BooleanField(default=False, help_text="True if biometric verification passed")
-    verification_method = models.CharField(max_length=20, choices=VERIFICATION_METHODS, default='NONE')
+    lecturer_scanned = models.BooleanField(default=False, db_index=True, help_text="True if student was within range of lecturer")
+    biometric_verified = models.BooleanField(default=False, db_index=True, help_text="True if biometric verification passed")
+    verification_method = models.CharField(max_length=20, choices=VERIFICATION_METHODS, default='NONE', db_index=True)
     signature_data = models.TextField(blank=True, null=True, help_text="Base64 encoded digital signature PNG")
     total_duration = models.IntegerField(default=0, help_text="Credited session dwell duration in minutes")
-    timestamp = models.DateTimeField(auto_now=True)
+    timestamp = models.DateTimeField(auto_now=True, db_index=True)
 
     class Meta:
         unique_together = ('student', 'session')
@@ -110,10 +110,10 @@ class SecurityIncident(models.Model):
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, null=True, blank=True, related_name='security_incidents')
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='security_incidents')
     session = models.ForeignKey(LectureSession, on_delete=models.SET_NULL, null=True, blank=True, related_name='security_incidents')
-    incident_type = models.CharField(max_length=50, choices=INCIDENT_TYPES)
-    severity = models.CharField(max_length=20, choices=SEVERITY_LEVELS, default='MEDIUM')
+    incident_type = models.CharField(max_length=50, choices=INCIDENT_TYPES, db_index=True)
+    severity = models.CharField(max_length=20, choices=SEVERITY_LEVELS, default='MEDIUM', db_index=True)
     description = models.TextField()
-    timestamp = models.DateTimeField(auto_now_add=True)
+    timestamp = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:
         ordering = ['-timestamp']

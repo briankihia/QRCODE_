@@ -6,6 +6,8 @@ from django.utils import timezone
 from django.http import HttpResponse
 from django.db import transaction
 from django.db.models import Avg, Count, Q
+from django.db.models.functions import TruncDate
+from django.core.cache import cache
 from .models import User, LectureSession, AttendanceRecord, BiometricChallenge, Course, Unit, SecurityIncident, Tenant
 from .serializers import LectureSessionSerializer, LectureSessionDetailSerializer, AttendanceRecordSerializer, RegisterSerializer
 from .services import generate_qr_payload, decrypt_payload, broadcast_dashboard_update, log_security_incident, verify_offline_totp, generate_summary_report
@@ -1468,21 +1470,36 @@ class AdminSessionsView(APIView):
             return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
         
         tenant = get_active_tenant(request)
-        sessions = LectureSession.objects.all().order_by('-start_time')
+        sessions_qs = LectureSession.objects.select_related('lecturer')
         if tenant:
-            sessions = sessions.filter(tenant=tenant)
+            sessions_qs = sessions_qs.filter(tenant=tenant)
+        
+        sessions = list(sessions_qs.annotate(
+            verified_count=Count('records', filter=Q(records__biometric_verified=True)),
+            left_early_count=Count('records', filter=Q(records__biometric_verified=True, records__total_duration__gt=0, records__total_duration__lt=30)),
+            records_count=Count('records')
+        ).order_by('-start_time'))
+
+        course_codes = set(s.course_code for s in sessions)
+        unit_roster_map = dict(
+            Unit.objects.filter(code__in=course_codes)
+            .annotate(student_count=Count('users', filter=Q(users__role='STUDENT')))
+            .values_list('code', 'student_count')
+        )
+        course_roster_map = dict(
+            Course.objects.filter(units__code__in=course_codes)
+            .annotate(student_count=Count('students', distinct=True))
+            .values_list('units__code', 'student_count')
+        )
+
         data = []
         for s in sessions:
-            unit = Unit.objects.filter(code=s.course_code).first()
-            roster_count = unit.users.filter(role='STUDENT').count() if unit else 0
-            if roster_count == 0:
-                roster_count = User.objects.filter(role='STUDENT', course__units__code=s.course_code).distinct().count()
-            if roster_count == 0:
-                roster_count = max(s.records.count(), 1)
+            roster_count = unit_roster_map.get(s.course_code) or course_roster_map.get(s.course_code) or max(s.records_count, 1)
+            lecturer = s.lecturer
+            lecturer_name = f"{lecturer.first_name} {lecturer.last_name}".strip() if lecturer else ""
+            if not lecturer_name and lecturer:
+                lecturer_name = lecturer.username
 
-            verified_count = s.records.filter(biometric_verified=True).count()
-            left_early_count = s.records.filter(biometric_verified=True, total_duration__gt=0, total_duration__lt=30).count()
-            
             data.append({
                 "id": s.id,
                 "course_code": s.course_code,
@@ -1491,11 +1508,11 @@ class AdminSessionsView(APIView):
                 "is_active": s.is_active,
                 "start_time": s.start_time,
                 "end_time": s.end_time,
-                "lecturer_name": f"{s.lecturer.first_name} {s.lecturer.last_name}".strip() or s.lecturer.username,
-                "lecturer_email": s.lecturer.email,
+                "lecturer_name": lecturer_name or "Unassigned",
+                "lecturer_email": lecturer.email if lecturer else "",
                 "enrolled_count": roster_count,
-                "verified_count": verified_count,
-                "left_early_count": left_early_count,
+                "verified_count": s.verified_count,
+                "left_early_count": s.left_early_count,
                 "duration": 45
             })
         return Response(data)
@@ -1816,6 +1833,7 @@ class AdminDashboardRiskView(APIView):
     """
     Academic Risk & Policy Disqualification Warnings (< 75% Statutory Minimum Threshold):
     Flags students below 75% attendance, missed session counts, directional trend, and privacy-masked ledger.
+    Optimized with bulk batch aggregations and prefetching.
     """
     permission_classes = [permissions.IsAuthenticated]
 
@@ -1824,31 +1842,59 @@ class AdminDashboardRiskView(APIView):
             return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
 
         tenant = get_active_tenant(request)
-        students = User.objects.filter(role='STUDENT').select_related('course')
+        students_qs = User.objects.filter(role='STUDENT').select_related('course').prefetch_related('assigned_units', 'course__units')
         if tenant:
-            students = students.filter(tenant=tenant)
+            students_qs = students_qs.filter(tenant=tenant)
+        students = list(students_qs)
+
+        sessions_qs = LectureSession.objects.all()
+        if tenant:
+            sessions_qs = sessions_qs.filter(tenant=tenant)
+        session_counts_by_code = dict(
+            sessions_qs.values('course_code')
+            .annotate(cnt=Count('id'))
+            .values_list('course_code', 'cnt')
+        )
+        total_all_sessions = sum(session_counts_by_code.values())
+
+        att_qs = AttendanceRecord.objects.filter(student__in=students, biometric_verified=True)
+        if tenant:
+            att_qs = att_qs.filter(session__tenant=tenant)
+        att_records_map = {}
+        for row in att_qs.values('student_id', 'session__course_code').annotate(cnt=Count('id')):
+            sid = row['student_id']
+            code = row['session__course_code']
+            if sid not in att_records_map:
+                att_records_map[sid] = {'__total__': 0}
+            att_records_map[sid][code] = row['cnt']
+            att_records_map[sid]['__total__'] += row['cnt']
+
+        recent_records = (
+            AttendanceRecord.objects.filter(student__in=students)
+            .order_by('student_id', '-timestamp')
+            .values('student_id', 'biometric_verified')
+        )
+        recent_map = {}
+        for r in recent_records:
+            lst = recent_map.setdefault(r['student_id'], [])
+            if len(lst) < 3:
+                lst.append(r['biometric_verified'])
+
         risk_registry = []
         at_risk_count = 0
 
         for s in students:
-            # Units assigned to student
-            assigned_codes = list(s.assigned_units.values_list('code', flat=True))
+            assigned_codes = [u.code for u in s.assigned_units.all()]
             if assigned_codes:
-                sess_qs = LectureSession.objects.filter(course_code__in=assigned_codes)
-                if tenant: sess_qs = sess_qs.filter(tenant=tenant)
-                sessions_held = sess_qs.count()
-                attended_count = AttendanceRecord.objects.filter(student=s, session__course_code__in=assigned_codes, biometric_verified=True).count()
+                sessions_held = sum(session_counts_by_code.get(c, 0) for c in assigned_codes)
+                attended_count = sum(att_records_map.get(s.id, {}).get(c, 0) for c in assigned_codes)
             elif s.course:
-                course_unit_codes = list(s.course.units.values_list('code', flat=True))
-                sess_qs = LectureSession.objects.filter(course_code__in=course_unit_codes)
-                if tenant: sess_qs = sess_qs.filter(tenant=tenant)
-                sessions_held = sess_qs.count()
-                attended_count = AttendanceRecord.objects.filter(student=s, session__course_code__in=course_unit_codes, biometric_verified=True).count()
+                course_unit_codes = [u.code for u in s.course.units.all()]
+                sessions_held = sum(session_counts_by_code.get(c, 0) for c in course_unit_codes)
+                attended_count = sum(att_records_map.get(s.id, {}).get(c, 0) for c in course_unit_codes)
             else:
-                sess_qs = LectureSession.objects.all()
-                if tenant: sess_qs = sess_qs.filter(tenant=tenant)
-                sessions_held = sess_qs.count()
-                attended_count = AttendanceRecord.objects.filter(student=s, biometric_verified=True).count()
+                sessions_held = total_all_sessions
+                attended_count = att_records_map.get(s.id, {}).get('__total__', 0)
 
             missed_count = max(0, sessions_held - attended_count)
             rate = round((attended_count / sessions_held * 100), 1) if sessions_held > 0 else 100.0
@@ -1858,16 +1904,16 @@ class AdminDashboardRiskView(APIView):
                 at_risk_count += 1
 
             # Directional Trend Indicator: compare last 3 sessions attended vs overall
-            recent_attendances = AttendanceRecord.objects.filter(student=s).order_by('-timestamp')[:3]
-            recent_verified_count = sum(1 for r in recent_attendances if r.biometric_verified)
-            if len(recent_attendances) == 0:
+            recent_verified_count = sum(1 for v in recent_map.get(s.id, []) if v)
+            attendances_count = len(recent_map.get(s.id, []))
+            if attendances_count == 0:
                 trend = "steady"
             elif recent_verified_count >= 2:
-                trend = "improving" # ↑
+                trend = "improving"
             elif recent_verified_count == 0:
-                trend = "declining" # ↓
+                trend = "declining"
             else:
-                trend = "steady" # →
+                trend = "steady"
 
             # Privacy masking: ST***01 or CT201/***22
             username = s.username
@@ -2257,9 +2303,30 @@ class OfflineBatchSyncView(APIView):
 
 from .throttling import AdminRateThrottle
 
+class AdminDashboardLiveStatusView(APIView):
+    """
+    Ultra-lightweight endpoint for App.tsx top-bar synchronization.
+    Returns in-progress session count in 1 indexed query (< 5ms).
+    """
+    throttle_classes = [AdminRateThrottle]
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        if not (request.user.role == 'ADMIN' or request.user.is_staff or request.user.is_superuser):
+            return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
+        tenant = get_active_tenant(request)
+        sess_qs = LectureSession.objects.filter(is_active=True)
+        if tenant:
+            sess_qs = sess_qs.filter(tenant=tenant)
+        return Response({
+            "in_progress_count": sess_qs.count(),
+            "timestamp": timezone.now().isoformat()
+        })
+
+
 class AdminDashboardOverviewView(APIView):
     """
-    Polled every 10 seconds:
+    Telemetry and audit feed with batch aggregations and short-lived caching.
     Returns executive KPIs, 7-day trend, modality split, real-time verification stream, and outcome distribution.
     Guarded by AdminRateThrottle.
     """
@@ -2272,6 +2339,13 @@ class AdminDashboardOverviewView(APIView):
 
         today = timezone.now().date()
         tenant = get_active_tenant(request)
+        selected_course = request.query_params.get('course')
+
+        # Fast cache check (15 seconds TTL)
+        cache_key = f"admin_overview_{tenant.id if tenant else 'global'}_{selected_course or 'all'}"
+        cached_data = cache.get(cache_key)
+        if cached_data:
+            return Response(cached_data)
 
         today_sessions = LectureSession.objects.filter(start_time__date=today)
         in_prog_sessions = LectureSession.objects.filter(is_active=True)
@@ -2284,35 +2358,48 @@ class AdminDashboardOverviewView(APIView):
         records_qs = AttendanceRecord.objects.all()
         if tenant:
             records_qs = records_qs.filter(session__tenant=tenant)
-        total_records = records_qs.count()
-        verified_records = records_qs.filter(biometric_verified=True).count()
+
+        # 1 single query for all overview record aggregates:
+        rec_agg = records_qs.aggregate(
+            total_records=Count('id'),
+            verified_records=Count('id', filter=Q(biometric_verified=True)),
+            avg_duration=Avg('total_duration', filter=Q(biometric_verified=True)),
+            unverified_flags=Count('id', filter=Q(lecturer_scanned=True, biometric_verified=False)),
+            face_count=Count('id', filter=Q(verification_method='FACE', biometric_verified=True)),
+            fingerprint_count=Count('id', filter=Q(verification_method='FINGERPRINT', biometric_verified=True)),
+            manual_count=Count('id', filter=Q(verification_method='NONE', biometric_verified=True)),
+        )
+        total_records = rec_agg['total_records'] or 0
+        verified_records = rec_agg['verified_records'] or 0
         overall_rate = round((verified_records / total_records * 100), 1) if total_records > 0 else 0.0
         trend_direction = "up" if overall_rate >= 75.0 else "down"
+        avg_duration = round(rec_agg['avg_duration'] or 45.0, 1)
+        unverified_flags = rec_agg['unverified_flags'] or 0
+        face_count = rec_agg['face_count'] or 0
+        fingerprint_count = rec_agg['fingerprint_count'] or 0
+        manual_count = rec_agg['manual_count'] or 0
+
+        # At-risk computation with 2 queries total instead of 2 * N
+        s_held_qs = LectureSession.objects.all()
+        if tenant:
+            s_held_qs = s_held_qs.filter(tenant=tenant)
+        s_held = s_held_qs.count()
 
         students_qs = User.objects.filter(role='STUDENT')
         if tenant:
             students_qs = students_qs.filter(tenant=tenant)
-        students_tracked = students_qs.count()
-
-        duration_agg = records_qs.filter(biometric_verified=True).aggregate(Avg('total_duration'))
-        avg_duration = round(duration_agg['total_duration__avg'] or 45.0, 1)
-
-        unverified_flags = records_qs.filter(lecturer_scanned=True, biometric_verified=False).count()
-
+        students_with_att = list(students_qs.annotate(
+            s_att=Count('attendances', filter=Q(attendances__biometric_verified=True))
+        ))
+        students_tracked = len(students_with_att)
         at_risk_count = 0
-        total_students_count = students_tracked
-        for s in students_qs:
-            s_held_qs = LectureSession.objects.all()
-            if tenant:
-                s_held_qs = s_held_qs.filter(tenant=tenant)
-            s_held = s_held_qs.count()
-            s_att = AttendanceRecord.objects.filter(student=s, biometric_verified=True).count()
-            s_rate = (s_att / s_held * 100) if s_held > 0 else 100.0
-            if s_rate < 75.0 and s_held > 0:
-                at_risk_count += 1
-        below_75_pct = round((at_risk_count / total_students_count * 100), 1) if total_students_count > 0 else 0.0
+        if s_held > 0:
+            for s in students_with_att:
+                s_rate = (s.s_att / s_held * 100)
+                if s_rate < 75.0:
+                    at_risk_count += 1
+        below_75_pct = round((at_risk_count / students_tracked * 100), 1) if students_tracked > 0 else 0.0
 
-        selected_course = request.query_params.get('course')
         units_qs = Unit.objects.all()
         sessions_for_codes = LectureSession.objects.all()
         if tenant:
@@ -2322,32 +2409,46 @@ class AdminDashboardOverviewView(APIView):
         session_codes = set(sessions_for_codes.values_list('course_code', flat=True))
         available_courses = sorted(list(db_unit_codes | session_codes))
 
+        # 7-day trend in 2 batched group queries instead of 21 separate queries
+        seven_days_ago = today - datetime.timedelta(days=6)
+        trend_records_qs = AttendanceRecord.objects.filter(timestamp__date__gte=seven_days_ago)
+        trend_sessions_qs = LectureSession.objects.filter(start_time__date__gte=seven_days_ago)
+        if tenant:
+            trend_records_qs = trend_records_qs.filter(session__tenant=tenant)
+            trend_sessions_qs = trend_sessions_qs.filter(tenant=tenant)
+        if selected_course:
+            trend_records_qs = trend_records_qs.filter(session__course_code=selected_course)
+            trend_sessions_qs = trend_sessions_qs.filter(course_code=selected_course)
+
+        rec_map = {}
+        for row in trend_records_qs.annotate(day=TruncDate('timestamp')).values('day').annotate(
+            total=Count('id'),
+            verified=Count('id', filter=Q(biometric_verified=True))
+        ):
+            rec_map[row['day']] = row
+
+        sess_map = {}
+        for row in trend_sessions_qs.annotate(day=TruncDate('start_time')).values('day').annotate(
+            total=Count('id')
+        ):
+            sess_map[row['day']] = row['total']
+
         trend_data = []
         for i in range(6, -1, -1):
             day = today - datetime.timedelta(days=i)
-            day_qs = AttendanceRecord.objects.filter(timestamp__date=day)
-            day_sess = LectureSession.objects.filter(start_time__date=day)
-            if tenant:
-                day_qs = day_qs.filter(session__tenant=tenant)
-                day_sess = day_sess.filter(tenant=tenant)
-            if selected_course:
-                day_qs = day_qs.filter(session__course_code=selected_course)
-                day_sess = day_sess.filter(course_code=selected_course)
-
-            d_total = day_qs.count()
-            d_ver = day_qs.filter(biometric_verified=True).count()
-            d_rate = round((d_ver / d_total * 100), 1) if d_total > 0 else 0.0
+            r_info = rec_map.get(day, {'total': 0, 'verified': 0})
+            s_cnt = sess_map.get(day, 0)
+            d_tot = r_info['total']
+            d_ver = r_info['verified']
+            d_rate = round((d_ver / d_tot * 100), 1) if d_tot > 0 else 0.0
             trend_data.append({
                 "date": day.strftime('%Y-%m-%d'),
                 "day_label": day.strftime('%a'),
-                "sessions": day_sess.count(),
+                "sessions": s_cnt,
                 "verified": d_ver,
                 "attendance_rate": d_rate
             })
 
-        face_count = records_qs.filter(verification_method='FACE', biometric_verified=True).count()
-        fingerprint_count = records_qs.filter(verification_method='FINGERPRINT', biometric_verified=True).count()
-        manual_count = records_qs.filter(verification_method='NONE', biometric_verified=True).count()
         total_bio = face_count + fingerprint_count + manual_count
         face_pct = round((face_count / total_bio * 100), 1) if total_bio > 0 else 0.0
         fingerprint_pct = round((fingerprint_count / total_bio * 100), 1) if total_bio > 0 else 0.0
@@ -2369,15 +2470,20 @@ class AdminDashboardOverviewView(APIView):
         sec_qs = SecurityIncident.objects.all()
         if tenant:
             sec_qs = sec_qs.filter(tenant=tenant)
+        sec_agg = sec_qs.aggregate(
+            device_mismatches=Count('id', filter=Q(incident_type='DEVICE_MISMATCH')),
+            invalid_tokens=Count('id', filter=Q(incident_type='INVALID_TOKEN')),
+            biometric_failures=Count('id', filter=Q(incident_type='BIOMETRIC_FAILED')),
+        )
         outcome_distribution = {
             "verified": verified_records,
             "unverified_abandonment": unverified_flags,
-            "device_mismatches": sec_qs.filter(incident_type='DEVICE_MISMATCH').count(),
-            "invalid_tokens": sec_qs.filter(incident_type='INVALID_TOKEN').count(),
-            "biometric_failures": sec_qs.filter(incident_type='BIOMETRIC_FAILED').count(),
+            "device_mismatches": sec_agg['device_mismatches'] or 0,
+            "invalid_tokens": sec_agg['invalid_tokens'] or 0,
+            "biometric_failures": sec_agg['biometric_failures'] or 0,
         }
 
-        return Response({
+        response_payload = {
             "tenant_name": tenant.name if tenant else "Global / Multi-Tenant Platform",
             "tenant_code": tenant.code if tenant else "ALL",
             "overall_attendance_rate": overall_rate,
@@ -2399,7 +2505,10 @@ class AdminDashboardOverviewView(APIView):
             },
             "live_stream": live_stream,
             "outcome_distribution": outcome_distribution
-        })
+        }
+
+        cache.set(cache_key, response_payload, timeout=15)
+        return Response(response_payload)
 
 
 class AdminDashboardTenantsView(APIView):
@@ -2519,20 +2628,22 @@ class AdminDashboardUsersView(APIView):
             return Response({"error": "Admin privileges required"}, status=status.HTTP_403_FORBIDDEN)
 
         tenant = get_active_tenant(request)
-        students_qs = User.objects.filter(role='STUDENT').select_related('course')
-        lecturers_qs = User.objects.filter(role='LECTURER')
+        students_qs = User.objects.filter(role='STUDENT').select_related('course').annotate(
+            s_attended=Count('attendances', filter=Q(attendances__biometric_verified=True))
+        )
+        lecturers_qs = User.objects.filter(role='LECTURER').annotate(
+            sess_count=Count('sessions')
+        )
         total_sessions_qs = LectureSession.objects.all()
         if tenant:
             students_qs = students_qs.filter(tenant=tenant)
             lecturers_qs = lecturers_qs.filter(tenant=tenant)
             total_sessions_qs = total_sessions_qs.filter(tenant=tenant)
 
-        students = []
         total_sessions = total_sessions_qs.count()
-
+        students = []
         for s in students_qs:
-            s_attended = AttendanceRecord.objects.filter(student=s, biometric_verified=True).count()
-            rate = round((s_attended / total_sessions * 100), 1) if total_sessions > 0 else 100.0
+            rate = round((s.s_attended / total_sessions * 100), 1) if total_sessions > 0 else 100.0
             students.append({
                 "id": s.id,
                 "username": s.username,
@@ -2548,18 +2659,17 @@ class AdminDashboardUsersView(APIView):
 
         lecturers = []
         for l in lecturers_qs:
-            sess_count = LectureSession.objects.filter(lecturer=l).count()
             lecturers.append({
                 "id": l.id,
                 "username": l.username,
                 "name": l.get_full_name() or l.username,
                 "email": l.email,
-                "sessions_hosted": sess_count
+                "sessions_hosted": l.sess_count
             })
 
         tenant_admins = []
         if request.user.is_superuser:
-            admins_qs = User.objects.filter(is_staff=True).exclude(id=request.user.id).order_by('-date_joined')
+            admins_qs = User.objects.filter(is_staff=True).exclude(id=request.user.id).select_related('tenant').order_by('-date_joined')
             if tenant:
                 admins_qs = admins_qs.filter(tenant=tenant)
             for a in admins_qs:

@@ -23,6 +23,7 @@ import { apiRequest, endpoints, getApiBaseUrl } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
+import { downloadAttendancePDF } from '@/lib/downloadPdf';
 
 // Types
 interface AttendanceRecord {
@@ -178,31 +179,7 @@ export default function HistoryView({
   const handleExportPDF = async (sessionId: number) => {
     try {
       setIsExportingPDF(true);
-      const token =
-        typeof window !== 'undefined' ? localStorage.getItem('auth_token') : '';
-      const res = await fetch(
-        `${getApiBaseUrl()}${endpoints.exportPDF(sessionId)}`,
-        {
-          headers: {
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-        }
-      );
-
-      if (!res.ok) {
-        throw new Error('Failed to generate PDF');
-      }
-
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `Attendance_Audit_Report_${selectedSession?.course_code || 'Session'}_${sessionId}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(url);
-      toast.success('Official Attendance PDF audit report downloaded!');
+      await downloadAttendancePDF(sessionId, selectedSession?.course_code || 'Session');
     } catch (error: any) {
       toast.error(error.message || 'Error exporting PDF');
     } finally {

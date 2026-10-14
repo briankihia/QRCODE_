@@ -1481,9 +1481,25 @@ class ExportSessionPDFView(APIView):
     Generates official letter-sized tamper-evident ReportLab PDF attendance ledger
     with metadata, student verification timestamps, modality, and embedded digital signatures.
     """
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.AllowAny]
 
     def get(self, request, pk):
+        user = request.user
+        if not user or not user.is_authenticated:
+            token = request.query_params.get('token') or request.GET.get('token')
+            if token:
+                try:
+                    from rest_framework_simplejwt.authentication import JWTAuthentication
+                    jwt_auth = JWTAuthentication()
+                    validated_token = jwt_auth.get_validated_token(token)
+                    user = jwt_auth.get_user(validated_token)
+                    request.user = user
+                except Exception:
+                    pass
+
+        if not user or not user.is_authenticated:
+            return Response({"error": "Authentication required to export audit reports."}, status=status.HTTP_401_UNAUTHORIZED)
+
         try:
             import io
             import base64
@@ -1498,7 +1514,7 @@ class ExportSessionPDFView(APIView):
             )
 
         session = get_object_or_404(LectureSession, id=pk)
-        if request.user.role == 'LECTURER' and session.lecturer != request.user:
+        if user.role == 'LECTURER' and session.lecturer != user:
             return Response({"error": "Not your session"}, status=status.HTTP_403_FORBIDDEN)
 
         # Enrolled cohort count

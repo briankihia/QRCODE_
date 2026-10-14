@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { downloadAttendancePDF } from '@/lib/downloadPdf';
 
 interface Student {
   student_id: number;
@@ -141,31 +142,7 @@ export default function StatsDashboard({ sessionId }: StatsDashboardProps) {
   const handleExportPDF = async () => {
     try {
       setIsExporting(true);
-      const token =
-        typeof window !== 'undefined' ? localStorage.getItem('auth_token') : '';
-      const res = await fetch(
-        `${getApiBaseUrl()}${endpoints.exportPDF(sessionId)}`,
-        {
-          headers: {
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-        }
-      );
-
-      if (!res.ok) {
-        throw new Error('Failed to download PDF');
-      }
-
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `Attendance_Report_${stats.course_code || 'Session'}_${sessionId}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(url);
-      toast.success('Official Attendance PDF audit sheet downloaded!');
+      await downloadAttendancePDF(sessionId, stats.course_code || 'Session');
     } catch (error: any) {
       toast.error(error.message || 'Error generating PDF');
     } finally {

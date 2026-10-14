@@ -138,18 +138,16 @@ export default function BiometricPrompt({
         }
     };
 
-    const triggerFaceFlow = async (base64Image: string) => {
+    const triggerFaceFlow = async (descriptor: number[]) => {
         setErrorMessage('');
         setIsProcessing(true);
         setView('VERIFYING');
 
         try {
-            const cleanBase64 = base64Image.split(',')[1];
-
             const faceResult = await apiRequest<{ status: string; message?: string }>(endpoints.faceVerify, {
                 method: 'POST',
                 body: JSON.stringify({
-                    image: cleanBase64,
+                    encoding: descriptor,
                     session_id: sessionId
                 }),
                 credentials: 'include',

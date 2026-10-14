@@ -485,17 +485,12 @@ class GenerateQRView(APIView):
         })
 
 import numpy as np
-import cv2
-import base64
-try:
-    import face_recognition
-except ImportError:
-    face_recognition = None
 
 class FaceRegisterView(APIView):
     """
-    Endpoint for students to register their face signature.
-    Expects a base64 encoded image.
+    Endpoint for students to register their 128-D face signature.
+    Privacy-first: receives ONLY a 128-dimensional floating point vector.
+    Zero raw photos or image files are ever accepted or stored.
     """
     permission_classes = [permissions.IsAuthenticated]
 
@@ -503,71 +498,36 @@ class FaceRegisterView(APIView):
         if request.user.role != 'STUDENT':
             return Response({"error": "Only students can register biometrics"}, status=status.HTTP_403_FORBIDDEN)
         
-        if request.user.face_encoding and len(request.user.face_encoding) > 0:
+        allow_reset = request.data.get('allow_reset', False)
+        if request.user.face_encoding and len(request.user.face_encoding) > 0 and not allow_reset:
             return Response({"error": "Face already registered. Please contact administration if you need to re-register."}, status=status.HTTP_400_BAD_REQUEST)
 
-        image_data = request.data.get('image')
-        if not image_data:
-             return Response({"error": "No image provided"}, status=status.HTTP_400_BAD_REQUEST)
+        encoding = request.data.get('encoding')
+        if not encoding or not isinstance(encoding, list):
+            return Response({"error": "No face encoding vector provided. Must be a list of 128 floating point values."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if len(encoding) != 128:
+            return Response({"error": f"Invalid face encoding dimension: expected 128 float values, received {len(encoding)}."}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            # Decode base64 and handle optional prefix
-            if ',' in image_data:
-                image_data = image_data.split(',')[1]
-            
-            try:
-                decoded_data = base64.b64decode(image_data)
-            except Exception:
-                return Response({"error": "Invalid base64 encoding"}, status=status.HTTP_400_BAD_REQUEST)
+            float_encoding = [float(x) for x in encoding]
+        except (ValueError, TypeError):
+            return Response({"error": "All 128 vector dimensions must be valid numerical floating-point values."}, status=status.HTTP_400_BAD_REQUEST)
 
-            np_arr = np.frombuffer(decoded_data, np.uint8)
-            img = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
-            
-            if img is None:
-                return Response({"error": "Could not decode image. Supported formats: JPG, PNG."}, status=status.HTTP_400_BAD_REQUEST)
-            
-            # Convert BGR (OpenCV) to RGB (face_recognition)
-            # Use np.array() to ensure it's a contiguous array, which dlib requires on some systems
-            rgb_img = np.array(img[:, :, ::-1])
-            
-            if face_recognition is None:
-                return Response({"error": "face_recognition is not installed on this server. Registration disabled."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
-            
-            # Explicitly detect face locations first
-            face_locations = face_recognition.face_locations(rgb_img)
-            
-            if not face_locations:
-                 return Response({"error": "No face detected. Please ensure your face is clearly visible and well-lit."}, status=status.HTTP_400_BAD_REQUEST)
-            
-            if len(face_locations) > 1:
-                 return Response({"error": "Multiple faces detected. Please ensure only you are in the frame."}, status=status.HTTP_400_BAD_REQUEST)
-            
-            # Get encodings using detected locations
-            # We call it without naming 'known_face_locations' and explicitly avoiding 'num_jitters'
-            try:
-                encodings = face_recognition.face_encodings(rgb_img, face_locations)
-                
-                if not encodings:
-                    return Response({"error": "Dlib could not generate face encoding"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-                
-                # Save encoding
-                # Convert numpy array to list for JSON serialization
-                request.user.face_encoding = encodings[0].tolist()
-                request.user.save()
-                
-                return Response({"message": "Face signature registered successfully."})
-                
-            except Exception as e:
-                return Response({"error": f"Dlib Processing Error: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        request.user.face_encoding = float_encoding
+        request.user.save()
 
-        except Exception as e:
-            # Log this in production
-            return Response({"error": f"Internal processing error: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response({
+            "status": "SUCCESS",
+            "message": "Face signature (128-D mathematical vector) registered successfully."
+        })
+
 
 class FaceVerifyView(APIView):
     """
-    Endpoint for students to verify their presence using their face signature.
-    Matches current capture against registered signature.
+    Endpoint for students to verify their presence using their 128-D face signature.
+    Compares client-generated vector against stored vector using Euclidean distance.
+    Threshold: 0.52 (industry standard match).
     """
     permission_classes = [permissions.IsAuthenticated]
     throttle_classes = [BiometricRateThrottle]
@@ -577,12 +537,14 @@ class FaceVerifyView(APIView):
              return Response({"error": "Only students can verify biometrics"}, status=status.HTTP_403_FORBIDDEN)
 
         session_id = request.data.get('session_id')
-        image_data = request.data.get('image')
+        incoming_encoding = request.data.get('encoding')
 
-        if not session_id or not image_data:
-             return Response({"error": "Missing parameters (session_id or image)"}, status=status.HTTP_400_BAD_REQUEST)
+        if not session_id or not incoming_encoding:
+             return Response({"error": "Missing parameters (session_id or encoding vector)"}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Check existing record
+        if not isinstance(incoming_encoding, list) or len(incoming_encoding) != 128:
+             return Response({"error": "Invalid encoding format: expected 128-dimensional floating point array."}, status=status.HTTP_400_BAD_REQUEST)
+
         session = get_object_or_404(LectureSession, id=session_id)
         record = get_object_or_404(AttendanceRecord, student=request.user, session=session)
         
@@ -592,91 +554,54 @@ class FaceVerifyView(APIView):
         if not record.lecturer_scanned:
              return Response({"error": "Lecturer must scan your QR code first"}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Check if user has registered face
-        if not request.user.face_encoding:
+        if not request.user.face_encoding or len(request.user.face_encoding) != 128:
              return Response({"error": "No face signature registered. Please register your face first."}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            # Decode input image
-            if ',' in image_data:
-                image_data = image_data.split(',')[1]
+            stored_vector = np.array(request.user.face_encoding, dtype=np.float64)
+            current_vector = np.array(incoming_encoding, dtype=np.float64)
             
-            try:
-                decoded_data = base64.b64decode(image_data)
-            except Exception:
-                return Response({"error": "Invalid base64 encoding"}, status=status.HTTP_400_BAD_REQUEST)
+            # Compute Euclidean distance
+            distance = float(np.linalg.norm(stored_vector - current_vector))
 
-            np_arr = np.frombuffer(decoded_data, np.uint8)
-            img = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
-            
-            if img is None:
-                return Response({"error": "Could not decode verification image."}, status=status.HTTP_400_BAD_REQUEST)
+            # Threshold = 0.52
+            MATCH_THRESHOLD = 0.52
+            if distance <= MATCH_THRESHOLD:
+                record.biometric_verified = True
+                record.verification_method = 'FACE'
+                record.save()
 
-            # Use np.array() to ensure it's a contiguous array
-            rgb_img = np.array(img[:, :, ::-1])
-            
-            if face_recognition is None:
-                return Response({"error": "face_recognition is not installed on this server. Verification disabled."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+                # Broadcast verified attendee to session dashboard
+                broadcast_dashboard_update(session.id, "STUDENT_VERIFIED", {
+                    "student_id": request.user.id,
+                    "username": request.user.username,
+                    "first_name": request.user.first_name,
+                    "last_name": request.user.last_name,
+                    "verification_method": "FACE",
+                    "status": "verified",
+                    "timestamp": record.timestamp.isoformat()
+                })
 
-            # Explicitly detect face locations
-            face_locations = face_recognition.face_locations(rgb_img)
-            
-            if not face_locations:
-                 return Response({"error": "No face detected in capture. Ensure your face is clearly visible."}, status=status.HTTP_400_BAD_REQUEST)
-            
-            # Get encodings using detected locations
-            try:
-                current_encodings = face_recognition.face_encodings(rgb_img, face_locations)
-                
-                if not current_encodings:
-                    return Response({"error": "Dlib could not generate verification encoding"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-                
-                current_encoding = current_encodings[0]
-                stored_encoding = np.array(request.user.face_encoding)
-                
-                # Compare
-                # tolerance=0.5 is strict. Default is 0.6. 0.4 is very strict.
-                matches = face_recognition.compare_faces([stored_encoding], current_encoding, tolerance=0.5)
-                
-                if matches[0]:
-                    record.biometric_verified = True
-                    record.verification_method = 'FACE'
-                    record.save()
-
-                    # Broadcast verified attendee to session dashboard
-                    broadcast_dashboard_update(session.id, "STUDENT_VERIFIED", {
-                        "student_id": request.user.id,
-                        "username": request.user.username,
-                        "first_name": request.user.first_name,
-                        "last_name": request.user.last_name,
-                        "verification_method": "FACE",
-                        "status": "verified",
-                        "timestamp": record.timestamp.isoformat()
-                    })
-
-                    return Response({
-                        "status": "VERIFIED", 
-                        "message": "Face verified successfully. Attendance recorded."
-                    })
-                else:
-                    log_security_incident(
-                        user=request.user,
-                        session=session,
-                        incident_type='BIOMETRIC_FAILED',
-                        severity='HIGH',
-                        description=f"Facial verification match failed for student {request.user.username} (Euclidean distance threshold exceeded)."
-                    )
-                    return Response({
-                        "status": "FAILED", 
-                        "message": "Face verification failed. Identify does not match registered signature."
-                    }, status=status.HTTP_403_FORBIDDEN)
-
-                    
-            except Exception as e:
-                return Response({"error": f"Dlib Verification Error: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+                return Response({
+                    "status": "VERIFIED",
+                    "message": "Face verified successfully. Attendance recorded.",
+                    "distance": round(distance, 4)
+                })
+            else:
+                log_security_incident(
+                    user=request.user,
+                    session=session,
+                    incident_type='BIOMETRIC_FAILED',
+                    severity='HIGH',
+                    description=f"Facial verification match failed for student {request.user.username}. Vector distance: {round(distance, 3)} (threshold: {MATCH_THRESHOLD})."
+                )
+                return Response({
+                    "status": "FAILED",
+                    "message": f"Face verification failed. Mathematical signature distance ({round(distance, 2)}) exceeded threshold ({MATCH_THRESHOLD})."
+                }, status=status.HTTP_403_FORBIDDEN)
 
         except Exception as e:
-             return Response({"error": f"Internal verification error: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            return Response({"error": f"Verification error: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 import json
 from .webauthn_utils import (

@@ -17,15 +17,15 @@ export default function FaceRegistration({ isOpen, onClose, onSuccess }: FaceReg
     const [isRegistering, setIsRegistering] = useState(false);
     const [success, setSuccess] = useState(false);
 
-    const handleCapture = async (base64Image: string) => {
+    const handleCapture = async (descriptor: number[]) => {
         setIsRegistering(true);
         try {
-            // The backend expects just the base64 string, usually without the data:image/jpeg;base64, prefix
-            const cleanBase64 = base64Image.split(',')[1];
-
             const response = await apiRequest<{ status: string; message: string }>(endpoints.faceRegister, {
                 method: 'POST',
-                body: JSON.stringify({ image: cleanBase64 }),
+                body: JSON.stringify({ 
+                    encoding: descriptor,
+                    allow_reset: true
+                }),
             });
 
             if (response.status === 'SUCCESS' || response.status === 'REGISTERED') {

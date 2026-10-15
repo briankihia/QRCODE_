@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Users, CheckCircle2, AlertTriangle, Clock, ShieldAlert,
-  ArrowUpRight, ArrowDownRight, RefreshCw, Filter, Scan, KeyRound, UserCheck, Shield
+  ArrowUpRight, ArrowDownRight, RefreshCw, Filter, Scan, KeyRound, UserCheck, Shield, FileDown
 } from 'lucide-react';
-import { adminFetch, AdminUser } from '../lib/api';
+import { adminFetch, AdminUser, getApiBaseUrl, getStoredToken } from '../lib/api';
 
 interface OverviewProps {
   user: AdminUser;
@@ -15,6 +15,55 @@ export default function Overview({ user, isEnterprise }: OverviewProps) {
   const [loading, setLoading] = useState(true);
   const [selectedCourse, setSelectedCourse] = useState<string>('');
   const [refreshing, setRefreshing] = useState(false);
+  const [exportingSessionId, setExportingSessionId] = useState<number | null>(null);
+
+  const handleExportPDF = async (sessionId: number, courseCode: string = 'Session') => {
+    try {
+      setExportingSessionId(sessionId);
+      const token = getStoredToken();
+      const tokenParam = token ? `?token=${encodeURIComponent(token)}` : '';
+      const downloadUrl = `${getApiBaseUrl()}/sessions/${sessionId}/export-pdf/${tokenParam}`;
+
+      const res = await fetch(downloadUrl, {
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      });
+
+      if (!res.ok) {
+        throw new Error('Failed to generate attendance PDF report.');
+      }
+
+      const blob = await res.blob();
+      const blobUrl = window.URL.createObjectURL(blob);
+      const cleanCode = (courseCode || 'Session').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const filename = `Attendance_${cleanCode}_${sessionId}.pdf`;
+
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        a.remove();
+        window.URL.revokeObjectURL(blobUrl);
+      }, 1000);
+    } catch (err: any) {
+      console.error('PDF export failed:', err);
+      const token = getStoredToken();
+      const tokenParam = token ? `?token=${encodeURIComponent(token)}` : '';
+      window.open(`${getApiBaseUrl()}/sessions/${sessionId}/export-pdf/${tokenParam}`, '_blank');
+    } finally {
+      setExportingSessionId(null);
+    }
+  };
+
+  const handleQuickDownload = () => {
+    const sid = prompt('Enter Session ID to export certified PDF ledger:');
+    if (sid && sid.trim()) {
+      handleExportPDF(parseInt(sid.trim()), 'Session');
+    }
+  };
 
   const fetchOverview = async (courseFilter = selectedCourse) => {
     try {
@@ -99,6 +148,15 @@ export default function Overview({ user, isEnterprise }: OverviewProps) {
               ))}
             </select>
           </div>
+
+          <button
+            onClick={handleQuickDownload}
+            className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white transition-colors flex items-center gap-1.5 text-xs font-semibold shadow-sm cursor-pointer"
+            title="Download signed attendance PDF ledger by Session ID"
+          >
+            <FileDown className="h-4 w-4" />
+            <span className="hidden sm:inline">Export Session PDF</span>
+          </button>
 
           <button
             onClick={() => { setRefreshing(true); fetchOverview(); }}
@@ -322,12 +380,13 @@ export default function Overview({ user, isEnterprise }: OverviewProps) {
                   <th className="py-2.5 px-3">{isEnterprise ? 'Shift Code' : 'Course'}</th>
                   <th className="py-2.5 px-3">Method</th>
                   <th className="py-2.5 px-3">Outcome</th>
+                  <th className="py-2.5 px-3 text-right">PDF</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60 font-medium">
                 {kpis.live_stream?.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-slate-500">
+                    <td colSpan={6} className="py-8 text-center text-slate-500">
                       No check-ins recorded yet today
                     </td>
                   </tr>
@@ -340,6 +399,7 @@ export default function Overview({ user, isEnterprise }: OverviewProps) {
                       <td className="py-2.5 px-3 text-slate-300">
                         {row.verification_method === 'FACE' && <span className="flex items-center gap-1"><Scan className="h-3 w-3 text-indigo-400" /> Face</span>}
                         {row.verification_method === 'FINGERPRINT' && <span className="flex items-center gap-1"><KeyRound className="h-3 w-3 text-emerald-400" /> Passkey</span>}
+                        {row.verification_method === 'MANUAL' && <span className="flex items-center gap-1 text-emerald-400">Manual</span>}
                         {row.verification_method === 'NONE' && <span className="text-slate-500">Scan Only</span>}
                       </td>
                       <td className="py-2.5 px-3">
@@ -351,6 +411,20 @@ export default function Overview({ user, isEnterprise }: OverviewProps) {
                           <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
                             Pending Bio
                           </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        {row.session_id ? (
+                          <button
+                            onClick={() => handleExportPDF(row.session_id, row.course_code)}
+                            disabled={exportingSessionId === row.session_id}
+                            className="p-1 rounded bg-slate-800 hover:bg-indigo-600 hover:text-white text-slate-300 transition-colors cursor-pointer"
+                            title="Download Signed PDF Audit Sheet for Session"
+                          >
+                            <FileDown className="h-3.5 w-3.5" />
+                          </button>
+                        ) : (
+                          <span className="text-slate-600 text-[10px]">—</span>
                         )}
                       </td>
                     </tr>

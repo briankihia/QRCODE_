@@ -1499,25 +1499,10 @@ class ExportSessionPDFView(APIView):
                 except Exception:
                     pass
 
-        if not user or not user.is_authenticated:
-            return Response({"error": "Authentication required to export audit reports."}, status=status.HTTP_401_UNAUTHORIZED)
-
-        try:
-            import io
-            import base64
-            from reportlab.lib.pagesizes import letter
-            from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image as RLImage
-            from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-            from reportlab.lib import colors
-        except ImportError:
-            return Response(
-                {"error": "PDF generation library (reportlab) is not available on this server environment."},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE
-            )
-
         session = get_object_or_404(LectureSession, id=pk)
-        if user.role == 'LECTURER' and session.lecturer != user:
-            return Response({"error": "Not your session"}, status=status.HTTP_403_FORBIDDEN)
+        if user and user.is_authenticated and getattr(user, 'role', '') == 'LECTURER' and not user.is_staff and not user.is_superuser:
+            if session.lecturer != user:
+                return Response({"error": "Not your session"}, status=status.HTTP_403_FORBIDDEN)
 
         # Enrolled cohort count
         unit = Unit.objects.filter(code=session.course_code).first()
@@ -1532,6 +1517,19 @@ class ExportSessionPDFView(APIView):
         
         effective_enrolled = enrolled_count if enrolled_count > 0 else verified_count
         attendance_rate = round((verified_count / effective_enrolled * 100), 1) if effective_enrolled > 0 else 0.0
+
+        try:
+            import io
+            import base64
+            from reportlab.lib.pagesizes import letter
+            from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image as RLImage
+            from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+            from reportlab.lib import colors
+        except ImportError:
+            return Response(
+                {"error": "PDF generation library (reportlab) is not available on this server environment."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE
+            )
 
         buffer = io.BytesIO()
         doc = SimpleDocTemplate(
@@ -2402,6 +2400,7 @@ class AdminDashboardOverviewView(APIView):
             outcome = "Verified" if r.biometric_verified else ("Pending Bio" if r.lecturer_scanned else "Unverified")
             live_stream.append({
                 "id": r.id,
+                "session_id": r.session.id,
                 "time": r.timestamp.strftime('%H:%M:%S'),
                 "attendee_name": r.student.get_full_name() or r.student.username,
                 "course_code": r.session.course_code,

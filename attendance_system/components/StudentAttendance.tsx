@@ -51,10 +51,8 @@ export default function StudentAttendance() {
   const [timeLeft, setTimeLeft] = useState<number>(30);
   const [isRefreshingQR, setIsRefreshingQR] = useState<boolean>(false);
 
-  // Telemetry Timer & Presence Heartbeat
+  // Telemetry Timer
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
-  const [heartbeatPings, setHeartbeatPings] = useState<number>(1);
-  const [presenceActive, setPresenceActive] = useState<boolean>(false);
 
   // WebSocket
   const { lastMessage, readyState } = useWebSocket(socketUrl, {
@@ -71,17 +69,6 @@ export default function StudentAttendance() {
     }, 1000);
     return () => clearInterval(timer);
   }, []);
-
-  // Presence heartbeat when verified
-  useEffect(() => {
-    if (status === 'VERIFIED') {
-      setPresenceActive(true);
-      const pingInterval = setInterval(() => {
-        setHeartbeatPings((p) => p + 1);
-      }, 15000);
-      return () => clearInterval(pingInterval);
-    }
-  }, [status]);
 
   // Format MM:SS
   const formatElapsed = (sec: number) => {
@@ -447,19 +434,19 @@ export default function StudentAttendance() {
             </p>
           </div>
 
-          {/* Continuous Presence Heartbeat HUD */}
+          {/* Verified Status Banner */}
           <div className="bg-[#0A0B0D] p-3.5 rounded-xl border border-white/10 flex items-center justify-between text-left">
             <div className="flex items-center gap-2.5">
-              <div className="w-2.5 h-2.5 rounded-full bg-[#3ED6B8] animate-ping" />
+              <div className="w-2.5 h-2.5 rounded-full bg-[#3ED6B8]" />
               <div>
-                <p className="text-xs font-bold text-white">Continuous Presence</p>
+                <p className="text-xs font-bold text-white">Verified Attendance</p>
                 <p className="text-[10px] font-mono text-zinc-500">
-                  Heartbeat active • Ping #{heartbeatPings}
+                  Ledger status: Recorded & Sealed
                 </p>
               </div>
             </div>
-            <span className="text-[10px] font-mono bg-[#173F38] text-[#3ED6B8] px-2 py-0.5 rounded border border-[#3ED6B8]/30">
-              IN CLASS
+            <span className="text-[10px] font-mono bg-[#173F38] text-[#3ED6B8] px-2.5 py-1 rounded border border-[#3ED6B8]/30 font-bold">
+              PRESENT
             </span>
           </div>
         </div>

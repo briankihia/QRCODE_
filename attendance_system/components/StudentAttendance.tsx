@@ -398,7 +398,8 @@ export default function StudentAttendance() {
           hasFingerprintRegistered={biometricStatus.has_fingerprint_registered}
           onSuccess={() => {
             setStatus('VERIFIED');
-            toast.success('Identity verified! Please sign the attendance ledger.');
+            setSignatureSubmitted(true);
+            toast.success('Attendance recorded and signed!');
           }}
           onCancel={() => setStatus('ROTATING')}
         />

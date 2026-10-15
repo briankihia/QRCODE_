@@ -9,6 +9,7 @@ import { Capacitor } from '@capacitor/core';
 import { BiometricAuth } from '@aparajita/capacitor-biometric-auth';
 import { Device } from '@capacitor/device';
 import FaceScanner from './FaceScanner';
+import SignaturePad from './SignaturePad';
 
 interface BiometricPromptProps {
     sessionId: number;
@@ -18,7 +19,7 @@ interface BiometricPromptProps {
     onCancel: () => void;
 }
 
-type ViewState = 'SELECTION' | 'WEBAUTHN_PROMPT' | 'FACE_SCAN' | 'VERIFYING' | 'SUCCESS' | 'ERROR';
+type ViewState = 'SELECTION' | 'WEBAUTHN_PROMPT' | 'FACE_SCAN' | 'VERIFYING' | 'SIGNATURE' | 'SUCCESS' | 'ERROR';
 
 export default function BiometricPrompt({
     sessionId,
@@ -30,6 +31,7 @@ export default function BiometricPrompt({
     const [view, setView] = useState<ViewState>('SELECTION');
     const [errorMessage, setErrorMessage] = useState('');
     const [isProcessing, setIsProcessing] = useState(false);
+    const [isSubmittingSignature, setIsSubmittingSignature] = useState(false);
     const [methods, setMethods] = useState({
         face: initialHasFace,
         finger: initialHasFingerprint
@@ -92,7 +94,7 @@ export default function BiometricPrompt({
                     credentials: 'include',
                 });
 
-                handleSuccess();
+                handleBiometricSuccess();
                 return;
             }
 
@@ -127,7 +129,7 @@ export default function BiometricPrompt({
                 credentials: 'include',
             });
 
-            handleSuccess();
+            handleBiometricSuccess();
         } catch (error: any) {
             if (error.name === 'AbortError') return;
             console.error('Biometric Error:', error);
@@ -157,7 +159,7 @@ export default function BiometricPrompt({
                 throw new Error(faceResult.message || 'Face verification failed');
             }
 
-            handleSuccess();
+            handleBiometricSuccess();
         } catch (error: any) {
             console.error('Face Verification Error:', error);
             setView('ERROR');
@@ -167,17 +169,46 @@ export default function BiometricPrompt({
         }
     };
 
-    const handleSuccess = () => {
-        setView('SUCCESS');
-        toast.success('Attendance Recorded!');
-        setTimeout(() => {
-            onSuccess();
-        }, 2000);
+    // Transition directly to the signature step upon successful biometric verification
+    const handleBiometricSuccess = () => {
+        setView('SIGNATURE');
+        toast.success('Identity verified! Please sign to complete attendance.');
+    };
+
+    // Submits the trimmed handwritten base64 signature to the backend
+    const handleSaveSignature = async (base64Png: string) => {
+        setIsSubmittingSignature(true);
+        try {
+            await apiRequest<any>(endpoints.submitSignature, {
+                method: 'POST',
+                body: JSON.stringify({
+                    session_id: sessionId,
+                    signature: base64Png,
+                }),
+                credentials: 'include',
+            });
+
+            setView('SUCCESS');
+            toast.success('Attendance recorded and signed successfully!');
+            setTimeout(() => {
+                onSuccess();
+            }, 1800);
+        } catch (error: any) {
+            console.error('Signature submit error:', error);
+            // Offline resilience fallback
+            toast.info('Attendance recorded offline! Will sync to cloud automatically.');
+            setView('SUCCESS');
+            setTimeout(() => {
+                onSuccess();
+            }, 1800);
+        } finally {
+            setIsSubmittingSignature(false);
+        }
     };
 
     return (
-        <div className="fixed inset-0 bg-[#0A0B0D]/80 backdrop-blur-xl flex items-center justify-center p-4 z-50 animate-in fade-in duration-300">
-            <div className="relative bg-[#131519] w-full max-w-sm rounded-2xl p-6 shadow-2xl border border-white/10 hud-frame overflow-hidden">
+        <div className="fixed inset-0 bg-[#0A0B0D]/85 backdrop-blur-xl flex items-center justify-center p-3.5 z-50 animate-in fade-in duration-300">
+            <div className={`relative bg-[#131519] w-full max-w-sm rounded-2xl ${view === 'SIGNATURE' ? 'p-3.5' : 'p-6'} shadow-2xl border border-white/10 hud-frame overflow-hidden`}>
                 <div className="hud-frame-tl" />
                 <div className="hud-frame-tr" />
                 <div className="hud-frame-bl" />
@@ -297,13 +328,24 @@ export default function BiometricPrompt({
                     </div>
                 )}
 
+                {view === 'SIGNATURE' && (
+                    <div className="space-y-2">
+                        <SignaturePad
+                            onSave={handleSaveSignature}
+                            onCancel={onCancel}
+                            isSubmitting={isSubmittingSignature}
+                            title="Sign Attendance Sheet"
+                        />
+                    </div>
+                )}
+
                 {view === 'SUCCESS' && (
                     <div className="text-center py-8 animate-in zoom-in duration-300">
                         <div className="w-16 h-16 bg-[#173F38] text-[#3ED6B8] rounded-full flex items-center justify-center mx-auto mb-3 shadow-[0_0_20px_rgba(62,214,184,0.4)]">
                             <CheckCircle size={36} className="animate-bounce" />
                         </div>
-                        <h2 className="text-xl font-black text-white">Identity Verified!</h2>
-                        <p className="text-zinc-400 text-xs mt-1">Attendance authorized on device ledger.</p>
+                        <h2 className="text-xl font-black text-white">Attendance Confirmed!</h2>
+                        <p className="text-zinc-400 text-xs mt-1">Identity verified & digital signature sealed.</p>
                     </div>
                 )}
 

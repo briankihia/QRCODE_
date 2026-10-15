@@ -78,6 +78,7 @@ class AttendanceRecord(models.Model):
     VERIFICATION_METHODS = (
         ('FACE', 'Face Recognition'),
         ('FINGERPRINT', 'WebAuthn Fingerprint'),
+        ('MANUAL', 'Lecturer Manual Override'),
         ('NONE', 'None'),
     )
     student = models.ForeignKey(User, on_delete=models.CASCADE, related_name='attendances')

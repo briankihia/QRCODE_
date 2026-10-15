@@ -18,6 +18,8 @@ import {
   Search,
   Fingerprint,
   Camera,
+  UserCheck,
+  Check,
 } from 'lucide-react';
 import { apiRequest, endpoints, getApiBaseUrl } from '@/lib/api';
 import { Button } from '@/components/ui/button';
@@ -50,8 +52,16 @@ interface LectureSession {
   student_count?: number;
 }
 
+interface UnverifiedStudent {
+  id: number;
+  username: string;
+  first_name?: string;
+  last_name?: string;
+}
+
 interface LectureSessionDetail extends LectureSession {
   attendance_records: AttendanceRecord[];
+  unverified_students?: UnverifiedStudent[];
 }
 
 interface StudentAnalytics {
@@ -96,6 +106,10 @@ export default function HistoryView({
   const [view, setView] = useState<'list' | 'detail'>('list');
   const [isExportingPDF, setIsExportingPDF] = useState<boolean>(false);
   const [lecturerSearch, setLecturerSearch] = useState<string>('');
+  const [manualInput, setManualInput] = useState<string>('');
+  const [isManualMarking, setIsManualMarking] = useState<boolean>(false);
+  const [activeLedgerTab, setActiveLedgerTab] = useState<'verified' | 'unverified'>('verified');
+  const [detailFilterSearch, setDetailFilterSearch] = useState<string>('');
 
   // 1. Fetch Student History
   useEffect(() => {
@@ -184,6 +198,37 @@ export default function HistoryView({
       toast.error(error.message || 'Error exporting PDF');
     } finally {
       setIsExportingPDF(false);
+    }
+  };
+
+  // Manual Mark Student Present in History
+  const handleManualMarkInHistory = async (targetStudentId: string | number, studentName?: string) => {
+    if (!selectedSession) return;
+    try {
+      setIsManualMarking(true);
+      const res = await apiRequest<{ status: string; message?: string; student_name?: string }>(
+        endpoints.scanStudent,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            session_id: selectedSession.id,
+            student_id: targetStudentId.toString(),
+          }),
+        }
+      );
+      if (typeof navigator !== 'undefined' && navigator.vibrate) {
+        navigator.vibrate(80);
+      }
+      toast.success(res.message || `Marked present: ${studentName || targetStudentId}`);
+      setManualInput('');
+      const refreshed = await apiRequest<LectureSessionDetail>(
+        endpoints.lecturerSessionDetails(selectedSession.id)
+      );
+      setSelectedSession(refreshed);
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to mark student present');
+    } finally {
+      setIsManualMarking(false);
     }
   };
 
@@ -375,6 +420,20 @@ export default function HistoryView({
     const pendingCount = selectedSession.attendance_records.filter(
       (r) => !r.biometric_verified
     ).length;
+    const unverifiedCount = selectedSession.unverified_students?.length || 0;
+
+    const query = detailFilterSearch.toLowerCase();
+    const filteredVerifiedRecords = selectedSession.attendance_records.filter((rec) => {
+      const name = `${rec.first_name || ''} ${rec.last_name || ''}`.toLowerCase();
+      const uname = (rec.student_username || '').toLowerCase();
+      return name.includes(query) || uname.includes(query);
+    });
+
+    const filteredUnverifiedStudents = (selectedSession.unverified_students || []).filter((stu) => {
+      const name = `${stu.first_name || ''} ${stu.last_name || ''}`.toLowerCase();
+      const uname = (stu.username || '').toLowerCase();
+      return name.includes(query) || uname.includes(query);
+    });
 
     return (
       <div className="w-full max-w-lg mx-auto px-4 py-6 space-y-5 animate-in fade-in duration-300">
@@ -484,55 +543,189 @@ export default function HistoryView({
           </div>
         </div>
 
-        {/* Complete Student Attendance List */}
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between font-mono text-xs">
-            <span className="text-zinc-400 font-bold uppercase">
-              Roster Audit Ledger
-            </span>
-            <span className="text-zinc-500 text-[10px]">
-              {selectedSession.attendance_records.length} Check-ins
-            </span>
+        {/* Ledger Header & Tab Switcher */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1 bg-[#0A0B0D] p-1 rounded-lg border border-[#1C1F25]">
+              <button
+                onClick={() => setActiveLedgerTab('verified')}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                  activeLedgerTab === 'verified'
+                    ? 'bg-[#191C22] text-[#3ED6B8] border border-[#3ED6B8]/30 shadow-sm'
+                    : 'text-zinc-500 hover:text-zinc-300'
+                }`}
+              >
+                Verified Attendees ({selectedSession.attendance_records.length})
+              </button>
+              <button
+                onClick={() => setActiveLedgerTab('unverified')}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                  activeLedgerTab === 'unverified'
+                    ? 'bg-[#191C22] text-[#F5A524] border border-[#F5A524]/30 shadow-sm'
+                    : 'text-zinc-500 hover:text-zinc-300'
+                }`}
+              >
+                Unverified Cohort ({unverifiedCount})
+              </button>
+            </div>
           </div>
 
-          <div className="bg-[#131519] border border-[#1C1F25] rounded-xl overflow-hidden divide-y divide-[#1C1F25]">
-            {selectedSession.attendance_records.length === 0 ? (
-              <p className="text-xs text-zinc-500 text-center py-8 font-mono">
-                No attendance records logged for this session.
-              </p>
-            ) : (
-              selectedSession.attendance_records.map((rec) => (
-                <div
-                  key={rec.id}
-                  className="p-3 flex items-center justify-between hover:bg-[#191C22] transition-colors"
+          {/* Quick Manual Entry Bar when on Unverified tab */}
+          {activeLedgerTab === 'unverified' && (
+            <div className="bg-[#131519] border border-[#1C1F25] rounded-xl p-3 space-y-2">
+              <span className="font-mono text-[9px] uppercase tracking-wider text-[#3ED6B8] font-bold flex items-center gap-1">
+                <UserCheck size={12} />
+                Direct Student Override Check-in
+              </span>
+              <div className="flex gap-2">
+                <Input
+                  placeholder="Enter Student Reg No or ID (e.g. CS101/01)"
+                  value={manualInput}
+                  onChange={(e) => setManualInput(e.target.value)}
+                  onKeyDown={(e) =>
+                    e.key === 'Enter' &&
+                    manualInput &&
+                    handleManualMarkInHistory(manualInput)
+                  }
+                  className="bg-[#0A0B0D] border-[#1C1F25] text-xs h-9"
+                />
+                <Button
+                  size="sm"
+                  disabled={isManualMarking || !manualInput}
+                  onClick={() => handleManualMarkInHistory(manualInput)}
+                  className="h-9 px-3 bg-[#3ED6B8] hover:bg-[#3ED6B8]/90 text-black font-bold text-xs shrink-0 cursor-pointer"
                 >
-                  <div>
-                    <p className="text-xs font-bold text-white">
-                      {rec.first_name && rec.last_name
-                        ? `${rec.first_name} ${rec.last_name}`
-                        : rec.student_username}
-                    </p>
-                    <p className="font-mono text-[9px] text-zinc-500 mt-0.5">
-                      Check-in:{' '}
-                      {new Date(rec.timestamp).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                      {rec.verification_method && ` • ${rec.verification_method}`}
-                    </p>
-                  </div>
+                  {isManualMarking ? 'Marking...' : 'Mark Present'}
+                </Button>
+              </div>
+            </div>
+          )}
 
-                  <span
-                    className={`font-mono text-[9px] font-bold px-2 py-0.5 rounded border ${
-                      rec.biometric_verified
-                        ? 'bg-[#173F38] text-[#3ED6B8] border-[#3ED6B8]/40'
-                        : 'bg-[#3D2E0B] text-[#F5A524] border-[#F5A524]/40'
-                    }`}
-                  >
-                    {rec.biometric_verified ? 'VERIFIED' : 'PENDING BIO'}
-                  </span>
-                </div>
-              ))
+          {/* Filter Search */}
+          <div className="relative">
+            <Search
+              size={13}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500"
+            />
+            <Input
+              placeholder={
+                activeLedgerTab === 'verified'
+                  ? 'Filter verified attendees by name or ID...'
+                  : 'Search unverified cohort by name or ID...'
+              }
+              value={detailFilterSearch}
+              onChange={(e) => setDetailFilterSearch(e.target.value)}
+              className="h-9 pl-8 bg-[#0A0B0D] border-[#1C1F25] text-xs text-white placeholder:text-zinc-600 rounded-lg"
+            />
+          </div>
+
+          {/* Table / List */}
+          <div className="bg-[#131519] border border-[#1C1F25] rounded-xl overflow-hidden divide-y divide-[#1C1F25] max-h-[350px] overflow-y-auto custom-scrollbar">
+            {activeLedgerTab === 'verified' ? (
+              // VERIFIED TAB
+              filteredVerifiedRecords.length === 0 ? (
+                <p className="text-xs text-zinc-500 text-center py-8 font-mono">
+                  No verified attendees match the search filter.
+                </p>
+              ) : (
+                filteredVerifiedRecords.map((rec) => {
+                  const studentName =
+                    rec.first_name && rec.last_name
+                      ? `${rec.first_name} ${rec.last_name}`
+                      : rec.student_username;
+                  return (
+                    <div
+                      key={rec.id}
+                      className="p-3 flex items-center justify-between hover:bg-[#191C22] transition-colors"
+                    >
+                      <div>
+                        <p className="text-xs font-bold text-white">
+                          {studentName}
+                        </p>
+                        <p className="font-mono text-[9px] text-zinc-500 mt-0.5">
+                          ID: {rec.student_username} •{' '}
+                          {new Date(rec.timestamp).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                          {rec.verification_method && ` • ${rec.verification_method}`}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`font-mono text-[9px] font-bold px-2 py-0.5 rounded border ${
+                            rec.biometric_verified
+                              ? 'bg-[#173F38] text-[#3ED6B8] border-[#3ED6B8]/40'
+                              : 'bg-[#3D2E0B] text-[#F5A524] border-[#F5A524]/40'
+                          }`}
+                        >
+                          {rec.biometric_verified ? 'VERIFIED' : 'PENDING BIO'}
+                        </span>
+
+                        {!rec.biometric_verified && (
+                          <Button
+                            size="sm"
+                            disabled={isManualMarking}
+                            onClick={() =>
+                              handleManualMarkInHistory(rec.student, studentName)
+                            }
+                            className="h-6 px-2 bg-[#173F38] hover:bg-[#3ED6B8] text-[#3ED6B8] hover:text-black border border-[#3ED6B8]/40 font-mono font-bold text-[9px] rounded flex items-center gap-1 cursor-pointer"
+                            title="Approve pending verification"
+                          >
+                            <Check size={10} />
+                            Approve
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )
+            ) : (
+              // UNVERIFIED COHORT TAB
+              filteredUnverifiedStudents.length === 0 ? (
+                <p className="text-xs text-zinc-500 text-center py-8 font-mono">
+                  {unverifiedCount === 0
+                    ? 'All enrolled cohort students have been verified!'
+                    : 'No unverified cohort students match search.'}
+                </p>
+              ) : (
+                filteredUnverifiedStudents.map((stu) => {
+                  const studentName =
+                    stu.first_name && stu.last_name
+                      ? `${stu.first_name} ${stu.last_name}`
+                      : stu.username;
+                  return (
+                    <div
+                      key={stu.id}
+                      className="p-3 flex items-center justify-between hover:bg-[#191C22] transition-colors"
+                    >
+                      <div>
+                        <p className="text-xs font-bold text-white">
+                          {studentName}
+                        </p>
+                        <p className="font-mono text-[9px] text-zinc-500 mt-0.5">
+                          ID: {stu.username} • Enrolled Cohort
+                        </p>
+                      </div>
+
+                      <Button
+                        size="sm"
+                        disabled={isManualMarking}
+                        onClick={() =>
+                          handleManualMarkInHistory(stu.id, studentName)
+                        }
+                        className="h-7 px-2.5 bg-[#173F38] hover:bg-[#3ED6B8] text-[#3ED6B8] hover:text-black border border-[#3ED6B8]/40 font-mono font-bold text-[10px] rounded flex items-center gap-1 shadow-sm active:scale-95 cursor-pointer"
+                        title="Mark student present manually"
+                      >
+                        <Check size={11} />
+                        <span>Mark Present</span>
+                      </Button>
+                    </div>
+                  );
+                })
+              )
             )}
           </div>
         </div>

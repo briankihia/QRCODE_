@@ -13,6 +13,7 @@ import {
   Wifi,
   Search,
   Filter,
+  Check,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -73,6 +74,7 @@ export default function StatsDashboard({ sessionId }: StatsDashboardProps) {
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [filterTab, setFilterTab] = useState<'all' | 'verified' | 'pending' | 'absent'>('all');
   const [searchTerm, setSearchTerm] = useState<string>('');
+  const [markingStudentId, setMarkingStudentId] = useState<number | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
 
   const fetchStats = async () => {
@@ -83,6 +85,28 @@ export default function StatsDashboard({ sessionId }: StatsDashboardProps) {
       console.warn('Failed to fetch session stats:', error);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleManualMark = async (studentId: number, studentName: string) => {
+    try {
+      setMarkingStudentId(studentId);
+      await apiRequest(endpoints.scanStudent, {
+        method: 'POST',
+        body: JSON.stringify({
+          session_id: sessionId,
+          student_id: studentId,
+        }),
+      });
+      if (typeof navigator !== 'undefined' && navigator.vibrate) {
+        navigator.vibrate(80);
+      }
+      toast.success(`Marked present: ${studentName}`);
+      await fetchStats();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to mark student present');
+    } finally {
+      setMarkingStudentId(null);
     }
   };
 
@@ -357,20 +381,39 @@ export default function StatsDashboard({ sessionId }: StatsDashboardProps) {
                     </div>
                   </div>
 
-                  {/* Status Tag */}
-                  <div>
+                  {/* Status & Action */}
+                  <div className="flex items-center gap-2">
                     {student.status === 'verified' ? (
                       <span className="font-mono text-[10px] font-bold text-[#3ED6B8] bg-[#173F38] px-2.5 py-1 rounded-md border border-[#3ED6B8]/40">
                         VERIFIED
                       </span>
-                    ) : student.status === 'pending' ? (
-                      <span className="font-mono text-[10px] font-bold text-[#F5A524] bg-[#3D2E0B] px-2.5 py-1 rounded-md border border-[#F5A524]/40">
-                        PENDING BIO
-                      </span>
                     ) : (
-                      <span className="font-mono text-[10px] font-bold text-[#E5484D] bg-[#481619] px-2.5 py-1 rounded-md border border-[#E5484D]/40">
-                        ABSENT
-                      </span>
+                      <>
+                        {student.status === 'pending' ? (
+                          <span className="font-mono text-[10px] font-bold text-[#F5A524] bg-[#3D2E0B] px-2 py-0.5 rounded-md border border-[#F5A524]/40">
+                            PENDING BIO
+                          </span>
+                        ) : (
+                          <span className="font-mono text-[10px] font-bold text-[#E5484D] bg-[#481619] px-2 py-0.5 rounded-md border border-[#E5484D]/40">
+                            ABSENT
+                          </span>
+                        )}
+
+                        <Button
+                          size="sm"
+                          disabled={markingStudentId === student.student_id}
+                          onClick={() => handleManualMark(student.student_id, fullName)}
+                          className="h-7 px-2 bg-[#173F38] hover:bg-[#3ED6B8] text-[#3ED6B8] hover:text-black border border-[#3ED6B8]/40 font-mono font-bold text-[10px] rounded transition-all cursor-pointer flex items-center gap-1 shadow-sm active:scale-95"
+                          title="Manually verify student present for this session"
+                        >
+                          {markingStudentId === student.student_id ? (
+                            <span className="animate-spin text-[10px]">⌛</span>
+                          ) : (
+                            <Check size={11} />
+                          )}
+                          <span>Mark Present</span>
+                        </Button>
+                      </>
                     )}
                   </div>
                 </div>

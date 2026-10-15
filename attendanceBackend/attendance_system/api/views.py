@@ -296,6 +296,8 @@ class ScanView(APIView):
              return Response({"error": "Missing parameters (session_id and payload or student_id required)"}, status=status.HTTP_400_BAD_REQUEST)
 
         session = get_object_or_404(LectureSession, id=session_id)
+        if session.lecturer != request.user and request.user.role != 'ADMIN' and not request.user.is_staff:
+            return Response({"error": "You are not authorized to modify attendance for this session."}, status=status.HTTP_403_FORBIDDEN)
 
         # 1. Option A: Manual Override by Lecturer (direct roster click / student ID)
         if manual_student_id:
@@ -311,7 +313,7 @@ class ScanView(APIView):
             record, created = AttendanceRecord.objects.get_or_create(student=student, session=session)
             record.lecturer_scanned = True
             record.biometric_verified = True
-            record.verification_method = 'NONE'
+            record.verification_method = 'MANUAL'
             record.save()
 
             broadcast_dashboard_update(session.id, "STUDENT_VERIFIED", {
@@ -319,14 +321,14 @@ class ScanView(APIView):
                 "username": student.username,
                 "first_name": student.first_name,
                 "last_name": student.last_name,
-                "verification_method": "NONE",
+                "verification_method": "MANUAL",
                 "status": "verified",
                 "timestamp": record.timestamp.isoformat()
             })
 
             return Response({
                 "status": "VERIFIED",
-                "message": f"Student {student.get_full_name() or student.username} manually verified.",
+                "message": f"Student {student.get_full_name() or student.username} marked present (manual override).",
                 "student_name": student.get_full_name() or student.username
             })
 

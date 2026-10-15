@@ -8,7 +8,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 import { useAuth } from '@/context/AuthContext';
-import { GraduationCap, BookOpen, Users, UserCog, LogOut, Plus, RefreshCw, Calendar, FileText, Pencil, Menu, Activity, BarChart3, AlertOctagon, Shield, Calculator, MessageSquare } from 'lucide-react';
+import { GraduationCap, BookOpen, Users, UserCog, LogOut, Plus, RefreshCw, Calendar, FileText, Pencil, Menu, Activity, BarChart3, AlertOctagon, Shield, Calculator, MessageSquare, Download } from 'lucide-react';
+import { downloadAttendancePDF } from '@/lib/downloadPdf';
 import AnalyticsOverview from './analytics/AnalyticsOverview';
 import StudentsRisk from './analytics/StudentsRisk';
 import SecurityAudit from './analytics/SecurityAudit';
@@ -1162,15 +1163,28 @@ export default function AdminView() {
                                                                                 {s.verified_students_count} <span className="text-xs font-normal text-zinc-400">/ {s.total_students_registered} verified</span>
                                                                             </p>
                                                                         </div>
-                                                                        <span className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold mt-1 ${
-                                                                            s.total_students_registered > 0 && (s.verified_students_count / s.total_students_registered) >= 0.75
-                                                                                ? 'bg-emerald-500/10 text-emerald-600'
-                                                                                : 'bg-zinc-100 text-zinc-600'
-                                                                        }`}>
-                                                                            {s.total_students_registered > 0 
-                                                                                ? `${Math.round((s.verified_students_count / s.total_students_registered) * 100)}% Present` 
-                                                                                : '0% Checked In'}
-                                                                        </span>
+                                                                        <div className="flex items-center gap-2 mt-1">
+                                                                            <span className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ${
+                                                                                s.total_students_registered > 0 && (s.verified_students_count / s.total_students_registered) >= 0.75
+                                                                                    ? 'bg-emerald-500/10 text-emerald-600'
+                                                                                    : 'bg-zinc-100 text-zinc-600'
+                                                                            }`}>
+                                                                                {s.total_students_registered > 0 
+                                                                                    ? `${Math.round((s.verified_students_count / s.total_students_registered) * 100)}% Present` 
+                                                                                    : '0% Checked In'}
+                                                                            </span>
+
+                                                                            <Button
+                                                                                size="sm"
+                                                                                variant="outline"
+                                                                                onClick={() => downloadAttendancePDF(s.id, s.course_code)}
+                                                                                className="h-6 px-2 text-[10px] flex items-center gap-1 border-gray-200 hover:bg-gray-100 cursor-pointer"
+                                                                                title="Download Signed PDF Audit Sheet"
+                                                                            >
+                                                                                <Download size={11} className="text-emerald-600" />
+                                                                                <span>PDF</span>
+                                                                            </Button>
+                                                                        </div>
                                                                     </div>
                                                                 </div>
                                                             ))}

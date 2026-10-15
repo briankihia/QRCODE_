@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Calendar, RefreshCw, Clock, Users, MapPin, CheckCircle, AlertTriangle, FileDown } from 'lucide-react';
-import { adminFetch, getApiBaseUrl } from '../lib/api';
+import { adminFetch, getApiBaseUrl, getStoredToken } from '../lib/api';
 
 interface SessionsProps {
   isEnterprise: boolean;
@@ -10,6 +10,7 @@ interface SessionsProps {
 export default function Sessions({ isEnterprise, isPlatformSuperadmin }: SessionsProps) {
   const [sessions, setSessions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [exportingId, setExportingId] = useState<number | null>(null);
 
   const fetchSessions = async () => {
     try {
@@ -30,8 +31,47 @@ export default function Sessions({ isEnterprise, isPlatformSuperadmin }: Session
     fetchSessions();
   }, []);
 
-  const handleExportPDF = (sessionId: number) => {
-    window.open(`${getApiBaseUrl()}/sessions/${sessionId}/export-pdf/`, '_blank');
+  const handleExportPDF = async (sessionId: number, courseCode: string = 'Session') => {
+    try {
+      setExportingId(sessionId);
+      const token = getStoredToken();
+      const tokenParam = token ? `?token=${encodeURIComponent(token)}` : '';
+      const downloadUrl = `${getApiBaseUrl()}/sessions/${sessionId}/export-pdf/${tokenParam}`;
+
+      const res = await fetch(downloadUrl, {
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      });
+
+      if (!res.ok) {
+        const errorText = await res.text().catch(() => '');
+        throw new Error(errorText || 'Server failed to generate attendance PDF report.');
+      }
+
+      const blob = await res.blob();
+      const blobUrl = window.URL.createObjectURL(blob);
+      const cleanCode = (courseCode || 'Session').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const filename = `Attendance_${cleanCode}_${sessionId}.pdf`;
+
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        a.remove();
+        window.URL.revokeObjectURL(blobUrl);
+      }, 1000);
+    } catch (err: any) {
+      console.error('PDF export failed:', err);
+      // Fallback: open in new window with token query parameter
+      const token = getStoredToken();
+      const tokenParam = token ? `?token=${encodeURIComponent(token)}` : '';
+      window.open(`${getApiBaseUrl()}/sessions/${sessionId}/export-pdf/${tokenParam}`, '_blank');
+    } finally {
+      setExportingId(null);
+    }
   };
 
   return (
@@ -158,11 +198,16 @@ export default function Sessions({ isEnterprise, isPlatformSuperadmin }: Session
                       </td>
                       <td className="py-3.5 px-4 text-right">
                         <button
-                          onClick={() => handleExportPDF(s.id)}
-                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-indigo-600 hover:text-white text-slate-300 transition-colors cursor-pointer"
+                          onClick={() => handleExportPDF(s.id, s.course_code)}
+                          disabled={exportingId === s.id}
+                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-indigo-600 hover:text-white text-slate-300 transition-colors cursor-pointer flex items-center justify-center disabled:opacity-50"
                           title="Download Signed PDF Audit Sheet"
                         >
-                          <FileDown className="h-4 w-4" />
+                          {exportingId === s.id ? (
+                            <RefreshCw className="h-4 w-4 animate-spin text-indigo-400" />
+                          ) : (
+                            <FileDown className="h-4 w-4" />
+                          )}
                         </button>
                       </td>
                     </tr>
